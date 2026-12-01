@@ -1,0 +1,1022 @@
+---
+output:
+  pdf_document:
+    latex_engine: xelatex
+    toc: false
+    number_sections: true
+lang: es
+header-includes: |
+  \usepackage{geometry}
+  \geometry{tmargin=3cm,bmargin=3cm,lmargin=2.5cm,rmargin=2.5cm}
+  \usepackage{graphicx}
+  \usepackage{float}
+  \usepackage{subcaption}
+  \usepackage{amsmath,amssymb}
+  \providecommand{\bm}[1]{\symbfit{#1}}
+  \usepackage{xcolor}
+  \usepackage{fancyhdr}
+  \usepackage{titlesec}
+  \usepackage[most]{tcolorbox}
+  \definecolor{primary}{RGB}{26,58,90}
+  \definecolor{accent}{RGB}{52,152,219}
+  \definecolor{bgbox}{RGB}{248,249,250}
+  \titleformat{\section}{\color{primary}\normalfont\Large\bfseries}{\thesection}{1em}{}
+  \titleformat{\subsection}{\color{accent}\normalfont\large\bfseries}{\thesubsection}{1em}{}
+  \titleformat{\subsubsection}{\color{primary}\normalfont\normalsize\bfseries}{\thesubsubsection}{1em}{}
+  \pagestyle{fancy}
+  \fancyhf{}
+  \lhead{\textcolor{gray}{\small Caso de estudio: restauración bayesiana de imágenes}}
+  \rhead{\textcolor{gray}{\small \thepage}}
+  \renewcommand{\headrulewidth}{0.4pt}
+  \newtcolorbox{infobox}{colback=bgbox, colframe=primary, arc=3pt, boxrule=1pt, left=10pt, right=10pt, top=10pt, bottom=10pt}
+  \captionsetup{font=small,labelfont=bf}
+  \captionsetup[sub]{font=small}
+  \newcommand{\x}{\bm{x}}
+  \newcommand{\y}{\bm{y}}
+  \newcommand{\bmu}{\bm{\mu}}
+  \newcommand{\uno}{\bm{1}}
+  \newcommand{\tr}{\operatorname{tr}}
+  \newcommand{\resto}{\text{resto}}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, fig.pos = "H", out.width = "100%")
+library(knitr)
+library(kableExtra)
+library(dplyr)
+library(tidyr)
+
+res <- function(f) read.csv(file.path("resultados", paste0(f, ".csv")))
+fig <- function(f) file.path("figuras", f)
+numt <- function(x, d = 2) formatC(x, format = "f", digits = d, big.mark = ".", decimal.mark = ",")
+num <- function(x, d = 2) gsub(",", "{,}", numt(x, d), fixed = TRUE)
+pct <- function(x, d = 1) paste0(numt(100 * x, d), " %")
+pctl <- function(x, d = 1) paste0(numt(100 * x, d), " \\%")
+cie <- function(x, d = 3) formatC(x, format = "e", digits = d, decimal.mark = ",")
+v <- function(d, nivel, par, col = "media") d[abs(d[[1]] - nivel) < 1e-9 & d$parametro == par, col]
+estilo <- function(k) kable_styling(k, latex_options = c("striped", "scale_down", "hold_position"))
+
+ex_grados <- res("exploracion_grados")
+ex_bin <- res("exploracion_binaria")
+ex_int <- res("exploracion_intensidades")
+ex_vec <- res("exploracion_vecindad")
+ex_cor <- res("exploracion_cor_rgb")
+
+is_res <- res("ising_resumen"); is_met <- res("ising_metricas"); is_fam <- res("ising_diagnostico_familias")
+is_ll <- res("ising_loglik"); is_cri <- res("ising_criterios"); is_sens <- res("ising_sensibilidad_beta")
+gr_res <- res("grises_resumen"); gr_met <- res("grises_metricas"); gr_fam <- res("grises_diagnostico_familias")
+gr_ll <- res("grises_loglik"); gr_cri <- res("grises_criterios"); gr_sens <- res("grises_sensibilidad_lambda")
+gr_ic <- res("grises_intervalos")
+rg_res <- res("rgb_resumen"); rg_met <- res("rgb_metricas"); rg_reg <- res("rgb_metricas_regiones")
+rg_fam <- res("rgb_diagnostico_familias"); rg_ll <- res("rgb_loglik"); rg_cri <- res("rgb_criterios")
+rg_sens <- res("rgb_sensibilidad_lambda"); rg_ic <- res("rgb_intervalos")
+val <- res("validacion")
+
+cfg_is <- readRDS("resultados/ising_cadenas.rds")$cfg
+cfg_gr <- readRDS("resultados/grises_cadenas.rds")$cfg
+cfg_rg <- readRDS("resultados/rgb_cadenas.rds")$cfg
+n_guard <- function(cfg) (cfg$n_iter - cfg$burn) %/% cfg$thin
+delta_is <- if ("delta" %in% names(is_met)) is_met$delta else rep(cfg_is$delta, 3)
+
+rg_tot <- rg_met |> filter(canal == "total")
+rg_cont <- rg_tot |> filter(imagen == "contaminada")
+rg_rest <- rg_tot |> filter(imagen == "restaurada")
+rhat_max <- c(max(is_res$rhat), max(gr_res$rhat), max(rg_res$rhat))
+ess_min_par <- c(min(is_res$ess[is_res$parametro != "loglik"]), min(gr_res$ess[gr_res$parametro != "loglik"]),
+                 min(rg_res$ess[rg_res$parametro != "loglik"]))
+acc <- c(is_met$aceptacion_beta, gr_met$aceptacion_tau, gr_met$aceptacion_lambda, rg_reg$aceptacion_lambda)
+```
+
+\thispagestyle{empty}
+
+\begin{center}
+    \vspace*{2cm}
+    \includegraphics[width=7cm]{logo2.jpg} \\
+    \vspace{1.5cm}
+    {\Huge \textcolor{primary}{\textbf{CASO DE ESTUDIO}}} \\
+    \vspace{0.5cm}
+    {\LARGE \textcolor{primary}{Restauración bayesiana de imágenes}} \\
+    \vspace{0.4cm}
+    {\large \textit{Caso de estudio 2026-2}} \\
+    \vspace{1.5cm}
+    \rule{0.8\linewidth}{0.5mm} \\
+    \vspace{1.5cm}
+    {\Large \textbf{Nasly Dayana Moreno Ruiz}} \\
+    \vspace{0.2cm}
+    {\Large \textbf{Winston Obeymar Lucano Villota}} \\
+    \vspace{1cm}
+    {\large Estadística Bayesiana} \\
+    \vspace{0.2cm}
+    {\large Juan Camilo Sosa Martinez} \\
+    \vspace{0.8cm}
+    {\large Departamento de Estadística - Facultad de Ciencias} \\
+    {\large Universidad Nacional de Colombia} \\
+    \vfill
+    {\large 28/11/2026}
+\end{center}
+\newpage
+\tableofcontents
+\newpage
+
+# RESUMEN {-}
+
+Este caso de estudio restaura tres imágenes de $128\times128$ píxeles contaminadas artificialmente: una silueta binaria, una fotografía en escala de grises y una fotografía en color. Las tres comparten la misma idea: el ruido es independiente entre píxeles, mientras que la imagen verdadera no lo es, porque cada píxel se parece a sus vecinos. Esa semejanza entra como distribución previa: un modelo de Ising para la imagen binaria y campos aleatorios gaussianos de Markov (GMRF), univariado y trivariado, para las imágenes en grises y en color. Los parámetros de suavidad y de ruido no se fijan, sino que se estiman. La inferencia se hace con MCMC: muestreador de Gibbs para los píxeles y los parámetros con condicional conocida, Metropolis-Hastings para los parámetros de suavidad del GMRF y una versión aproximada del algoritmo de intercambio para el parámetro de Ising, cuya constante de normalización es intratable. Con tres cadenas por escenario, todos los parámetros alcanzaron $\hat R \le `r num(max(rhat_max), 3)`$ y tamaños efectivos de muestra de al menos `r numt(min(ess_min_par), 0)`. La restauración mejora más cuanto más ruido hay: con la contaminación más alta, la proporción de píxeles binarios correctos pasa de `r pct(is_met$acierto_contaminada[3])` a `r pct(is_met$acierto_restaurada[3])`, y la relación señal-ruido sube de `r numt(gr_met$snr_contaminada[3], 1)` a `r numt(gr_met$snr_restaurada[3], 1)` dB en grises y de `r numt(rg_cont$snr[3], 1)` a `r numt(rg_rest$snr[3], 1)` dB en color. La ganancia se concentra en las regiones homogéneas; en los bordes la restauración apenas mejora, y es allí donde el modelo de Ising concentra su incertidumbre. En los modelos gaussianos, en cambio, la incertidumbre posterior no depende del contenido de la imagen, el ruido queda subestimado y los intervalos de credibilidad cubren menos de lo nominal cuando el ruido es bajo.
+
+# REVISIÓN DE LITERATURA
+
+La restauración de imágenes como problema de inferencia bayesiana se formalizó con el trabajo de Geman y Geman (1984). Su propuesta fue tratar la imagen verdadera como una realización de un campo aleatorio de Markov, combinarla con un modelo de degradación y explorar la distribución posterior con un muestreador que actualiza un píxel a la vez dado el resto. Ese muestreador, que ellos llamaron de Gibbs por la analogía con la mecánica estadística, se convirtió después en una de las herramientas centrales de la estadística bayesiana computacional (Gelfand y Smith, 1990). La base teórica de estos modelos es el teorema de Hammersley-Clifford y el enfoque de especificación condicional de Besag (1974): una distribución conjunta sobre una rejilla queda determinada por las condicionales de cada sitio dados sus vecinos, siempre que estas sean compatibles.
+
+El modelo de Ising, propuesto originalmente para el ferromagnetismo, es el caso binario más simple de ese marco. Besag (1986) lo usó para restaurar imágenes con el método ICM (*iterated conditional modes*), que busca una moda de la posterior. Greig, Porteous y Seheult (1989) mostraron que el estimador máximo a posteriori exacto de una imagen binaria bajo una previa de Ising puede obtenerse con cortes mínimos en grafos, y que suavizar demasiado borra detalles finos. Este trabajo, en cambio, resume la posterior con las probabilidades marginales de cada píxel, que además de una restauración dan una medida de incertidumbre local.
+
+El principal obstáculo del modelo de Ising es su constante de normalización, que suma sobre todas las configuraciones posibles. Para estimar el parámetro de interacción, Besag (1975) propuso la pseudoverosimilitud, y más tarde se desarrollaron métodos de verosimilitud por Monte Carlo. Møller, Pettitt, Reeves y Berthelsen (2006) introdujeron una variable auxiliar que cancela la constante en el cociente de Metropolis-Hastings, y Murray, Ghahramani y MacKay (2006) simplificaron la idea en el algoritmo de intercambio, que solo requiere simular una imagen del modelo con el parámetro propuesto. Cuando esa simulación exacta no está disponible, se reemplaza por algunos barridos de Gibbs (Caimo y Friel, 2011), lo que convierte al algoritmo en una aproximación.
+
+Para imágenes con intensidades continuas, la previa natural es un campo aleatorio gaussiano de Markov, cuya matriz de precisión es dispersa porque solo conecta vecinos (Rue y Held, 2005). Los modelos autorregresivos condicionales (CAR) de Besag (1974) y el modelo intrínseco de Besag, York y Mollié (1991) son casos de esta familia muy usados en estadística espacial. La dispersión de la precisión permite factorizaciones de Cholesky eficientes y, con ellas, el cálculo del determinante que aparece en la verosimilitud de los parámetros de suavidad. La extensión multivariada, en la que cada sitio tiene un vector y la precisión es un producto de Kronecker entre una estructura espacial y una matriz entre componentes, se debe a Mardia (1988) y fue desarrollada por Gelfand y Vounatsou (2003).
+
+Sobre la parte computacional, la elección de la escala de propuesta en Metropolis-Hastings sigue los resultados de Roberts, Gelman y Gilks (1997), que muestran que una tasa de aceptación intermedia equilibra el tamaño de los pasos con la frecuencia de rechazo. La convergencia se evaluó con el factor de reducción de escala de Gelman y Rubin (1992), y la comparación de modelos con el DIC de Spiegelhalter, Best, Carlin y van der Linde (2002) y el WAIC de Watanabe (2010), siguiendo las recomendaciones de Gelman et al. (2013).
+
+# PLANTEAMIENTO DEL PROBLEMA
+
+Una imagen digital puede verse como un vector de intensidades indexado por los vértices de un grafo: cada píxel es un vértice, y dos vértices están unidos si los píxeles comparten un lado. Cuando la imagen se observa con ruido, cada píxel observado $y_i$ es una versión distorsionada del verdadero $x_i$. Si el ruido es independiente entre píxeles, la observación de un píxel no informa nada sobre el ruido de sus vecinos. La imagen verdadera, en cambio, tiene regiones homogéneas: un píxel suele parecerse a los de alrededor. Ese contraste es lo que hace posible separar la señal del ruido.
+
+El problema es cómo pasar de esa intuición a un procedimiento. Restaurar píxel a píxel, usando solo $y_i$, no puede corregir nada: la mejor estimación de $x_i$ sería la propia observación. Suavizar con un filtro fijo, como un promedio de vecinos, corrige el ruido pero también borra los bordes, y no dice cuánto se suavizó ni con qué confianza queda cada píxel. El enfoque bayesiano permite combinar las dos fuentes de información: la verosimilitud describe cómo se dañó la imagen y la previa espacial describe cómo suelen ser las imágenes. Los parámetros que controlan cuánto se suaviza y cuánto ruido hay se estiman de los datos, y la posterior da, además de una restauración, una medida de incertidumbre para cada píxel.
+
+La pregunta que guía el estudio es: *¿cuánto mejora la restauración al incorporar dependencia espacial y qué información aporta la distribución posterior cuando aumenta el ruido?*
+
+# OBJETIVOS
+
+## Objetivo general
+
+Restaurar imágenes binarias, en escala de grises y en color contaminadas artificialmente mediante modelos bayesianos con dependencia espacial, y evaluar la calidad de la restauración y la información que aporta la distribución posterior a medida que aumenta el ruido.
+
+## Objetivos específicos
+
+1. Representar las imágenes como vectores sobre un grafo de cuatro vecinos y describir sus diferencias como datos binarios, univariados y trivariados.
+2. Formular, para cada tipo de imagen, la distribución posterior conjunta y derivar las condicionales completas de la imagen latente y de los parámetros.
+3. Implementar algoritmos MCMC (Gibbs, Metropolis-Hastings y el algoritmo de intercambio aproximado), ajustar sus propuestas y evaluar su convergencia.
+4. Estimar las imágenes restauradas, su incertidumbre posterior y los parámetros de suavidad y de ruido, y compararlos con los valores usados en la simulación.
+5. Analizar cómo cambian la restauración y la incertidumbre con el nivel de ruido, en particular en bordes, detalles, regiones homogéneas y colores.
+
+# JUSTIFICACIÓN
+
+La restauración de imágenes es un caso de un problema más general: recuperar una señal con estructura espacial a partir de mediciones ruidosas. Los mismos modelos se usan en imágenes médicas, en teledetección y en estadística espacial, por ejemplo para suavizar tasas de enfermedad por municipio. El caso es útil para el curso por tres razones. Primero, los modelos tienen un número de parámetros muy grande (uno por píxel, más de 16 000 por imagen), pero su estructura de Markov hace que cada condicional completa sea sencilla y dependa solo de unos pocos vecinos. Segundo, reúne en un solo problema las dificultades típicas de la computación bayesiana: condicionales conocidas que admiten Gibbs, condicionales no conocidas que exigen Metropolis-Hastings y una constante de normalización intratable que obliga a usar variables auxiliares. Tercero, la imagen verdadera es conocida, así que cada estimación puede compararse con la verdad. Eso permite evaluar no solo si las cadenas convergen, sino también si la posterior describe bien la incertidumbre real.
+
+# DATOS Y ANÁLISIS DESCRIPTIVO
+
+## Imágenes
+
+Se usaron las tres imágenes de referencia del conjunto público `skimage.data` (van der Walt et al., 2014), redimensionadas a $128\times128$ píxeles (figura \ref{fig:originales}). La silueta binaria (*horse*) se codificó con $x_i=+1$ para el negro y $x_i=-1$ para el blanco. La fotografía en escala de grises (*camera*) y la fotografía en color (*astronaut*) conservan sus intensidades normalizadas en $[0,1]$; en la segunda, cada píxel es un vector $\x_i=(R_i,G_i,B_i)^\top$.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.31\textwidth}\includegraphics[width=\linewidth]{figuras/orig_binaria.png}\caption{Binaria}\end{subfigure}\hfill
+\begin{subfigure}{0.31\textwidth}\includegraphics[width=\linewidth]{figuras/orig_grises.png}\caption{Escala de grises}\end{subfigure}\hfill
+\begin{subfigure}{0.31\textwidth}\includegraphics[width=\linewidth]{figuras/orig_rgb.png}\caption{RGB}\end{subfigure}
+\caption{Imágenes originales ($128\times128$ píxeles). Son la verdad conocida: solo se usan para contaminar y para calcular errores.}
+\label{fig:originales}
+\end{figure}
+
+## Representación como grafo
+
+Las $P=MN=16\,384$ posiciones de la imagen son los vértices de un grafo $G=(V,E)$, con aristas entre píxeles que comparten un lado. La matriz de adyacencia $A$ y la Laplaciana $L=D-A$, con $D=\operatorname{diag}(d_1,\dots,d_P)$, se construyeron como matrices dispersas mediante productos de Kronecker de los grafos camino de cada dimensión. El grafo tiene $M(N-1)+N(M-1)=32\,512$ aristas, y la matriz $L$ tiene apenas cinco entradas no nulas por fila. El cuadro \ref{tab:tab-grados} confirma lo que exige la vecindad de cuatro vecinos: las cuatro esquinas tienen dos vecinos, los píxeles de borde tres y los interiores cuatro. También se verificó que $L$ es simétrica y que sus filas suman cero.
+
+```{r tab-grados}
+tg <- ex_grados |> mutate(ubic = c("Esquinas", "Bordes", "Interior"),
+                          esp = c("$4$", "$2(M-2)+2(N-2)$", "$(M-2)(N-2)$")) |>
+  select(ubic, vecinos, Freq, esp, esperado)
+kable(tg, format = "latex", booktabs = TRUE, escape = FALSE, align = "lrrrr",
+      col.names = c("Ubicación", "Vecinos", "Píxeles", "Fórmula", "Esperado"),
+      caption = "Número de vecinos por píxel en el grafo de cuatro vecinos") |> estilo()
+```
+
+La imagen matricial se vectoriza por columnas: el píxel de la fila $f$ y la columna $c$ ocupa la posición $(c-1)M+f$, y la reconstrucción invierte esa operación sin alterar el orden. En la imagen RGB, el arreglo $M\times N\times 3$ se reorganiza en una matriz $P\times3$ cuyas columnas son los canales R, G y B, de modo que la fila $i$ es el vector $\x_i^\top$. Bajo ese orden, el vector completo de la imagen a color que usa el modelo de la sección 6 es $\x=(\x_1^\top,\dots,\x_P^\top)^\top\in\mathbb{R}^{3P}$, con los tres canales de cada píxel consecutivos.
+
+## Características de las imágenes
+
+La silueta ocupa el `r pct(ex_bin$proporcion[1])` de los píxeles (figura \ref{fig:distribuciones}a). La fotografía en grises tiene una distribución bimodal: un grupo de píxeles oscuros (el abrigo y la cámara) y otro de grises medios y claros (el cielo y el pasto). En la fotografía a color, el canal rojo concentra más píxeles claros que el verde y el azul, por el traje naranja y la piel; el azul tiene más píxeles oscuros. Los tres canales están muy correlacionados entre sí, sobre todo el verde y el azul ($r=`r num(ex_cor$B[2], 2)`$), lo que anticipa que la matriz $\Omega$ del modelo trivariado no será diagonal.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/expl_frec_binaria.pdf}\caption{Binaria: frecuencias}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/expl_hist_grises.pdf}\caption{Grises: intensidades}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/expl_dens_rgb.pdf}\caption{RGB: intensidad por canal}\end{subfigure}
+\caption{Distribución de los valores de cada imagen.}
+\label{fig:distribuciones}
+\end{figure}
+
+```{r tab-intensidades}
+ti <- ex_int |> mutate(canal = c("Grises", "R", "G", "B")) |>
+  mutate(across(-canal, \(z) numt(z, 3)))
+kable(ti, format = "latex", booktabs = TRUE, escape = FALSE, align = "lrrrrr",
+      col.names = c("Imagen / canal", "Media", "Desv. estándar", "Mínimo", "Mediana", "Máximo"),
+      caption = "Estadísticos de las intensidades de las imágenes en grises y RGB") |> estilo()
+```
+
+Lo que más importa para los modelos es la semejanza entre vecinos (cuadro \ref{tab:tab-vecindad}). En la silueta, el `r pct(ex_vec$valor[1])` de las aristas une píxeles del mismo estado: los cambios de color se concentran en el contorno. En las fotografías, la correlación entre las intensidades de píxeles vecinos está entre `r numt(min(ex_vec$valor[-1]), 2)` y `r numt(max(ex_vec$valor[-1]), 2)`. Esa dependencia es la que justifica una previa espacial; el ruido que se agrega en la sección siguiente es, por construcción, independiente entre píxeles.
+
+```{r tab-vecindad}
+tv <- ex_vec |> mutate(imagen = c("Binaria", "Grises", "RGB, canal R", "RGB, canal G", "RGB, canal B"),
+                       medida = c("Proporción de aristas con el mismo estado", rep("Correlación entre píxeles vecinos", 4)),
+                       valor = numt(valor, 3))
+kable(tv, format = "latex", booktabs = TRUE, escape = FALSE, align = "llr",
+      col.names = c("Imagen", "Medida", "Valor"),
+      caption = "Semejanza entre píxeles vecinos en las imágenes originales") |> estilo()
+```
+
+## Contaminación
+
+Las imágenes contaminadas se simularon con el mismo mecanismo que luego usa la verosimilitud de cada modelo, con una semilla fija por escenario y una sola realización del ruido:
+
+- **Binaria**: cada píxel cambia de estado de forma independiente con probabilidad $\rho_0$: $Y_i=-X_i^{(0)}$ con probabilidad $\rho_0$ y $Y_i=X_i^{(0)}$ en otro caso.
+- **Escala de grises**: $Y_i=X_i^{(0)}+\varepsilon_i$, con $\varepsilon_i\overset{iid}{\sim}N(0,\sigma_0^2)$.
+- **RGB**: $\bm Y_i=\bm X_i^{(0)}+\bm\varepsilon_i$, con $\bm\varepsilon_i\overset{iid}{\sim}N_3(\bm 0,\sigma_0^2I_3)$.
+
+Se consideraron tres niveles de ruido por imagen: $\rho_0\in\{0{,}05;\,0{,}10;\,0{,}20\}$ y $\sigma_0\in\{0{,}05;\,0{,}10;\,0{,}20\}$. Las intensidades contaminadas que caen fuera de $[0,1]$ no se recortaron durante la inferencia, porque recortarlas cambiaría la distribución del ruido; solo se limitaron a ese intervalo para graficarlas.
+
+\begin{infobox}
+\textbf{Uso de la imagen original.} La imagen original se usó únicamente para generar la contaminación y para calcular errores (proporción de aciertos, MSE, SNR, cobertura). Nunca se usó para elegir hiperparámetros, escalas de propuesta ni realizaciones del ruido.
+\end{infobox}
+
+# IMPLEMENTACIÓN DE LOS MODELOS
+
+Los tres modelos tienen la misma estructura jerárquica. En el nivel inferior está el modelo de observación, que describe cómo se contaminó cada píxel y depende solo de ese píxel. En el nivel intermedio está la imagen latente $\x$, con una previa que favorece la semejanza entre vecinos. En el nivel superior están los parámetros de suavidad y de ruido, con sus propias previas. Todos se estiman conjuntamente con MCMC. Las derivaciones completas de las posteriores y de las condicionales completas están en los apéndices B a D; esta sección resume los resultados que usa la implementación.
+
+## Resumen
+
+El cuadro \ref{tab:tab-resumen-par} resume el tamaño de cada modelo. La mayor parte de los parámetros son los píxeles de la imagen latente; los parámetros globales son pocos. En el modelo RGB, $\Sigma$ y $\Omega$ son matrices simétricas $3\times3$ y aportan seis elementos libres cada una. Los hiperparámetros se fijan antes del ajuste.
+
+```{r tab-resumen-par}
+tr <- tibble(
+  Modelo = c("Ising (binaria)", "", "", "", "GMRF (grises)", "", "", "", "GMRF multivariado (RGB)", "", "", ""),
+  Elemento = c("Parámetros globales ($\\beta,\\rho$)", "Imagen latente ($x_i$, $i=1,\\dots,P$)", "Total de parámetros",
+               "Hiperparámetros ($a_\\beta,b_\\beta,a_\\rho,b_\\rho$)",
+               "Parámetros globales ($\\mu,\\tau,\\lambda,\\sigma^2$)", "Imagen latente ($x_i$)", "Total de parámetros",
+               "Hiperparámetros ($m_\\mu,s^2_\\mu,a_\\tau,b_\\tau,a_\\lambda,b_\\lambda,a_\\sigma,b_\\sigma$)",
+               "Parámetros globales ($\\bmu$: 3, $\\lambda$: 1, $\\Sigma$: 6, $\\Omega$: 6)", "Imagen latente ($\\x_i\\in\\mathbb{R}^3$)", "Total de parámetros",
+               "Hiperparámetros ($\\bm m_\\mu$: 3, $V_\\mu$: 6, $\\nu_\\Omega$, $S_\\Omega$: 6, $a_\\lambda,b_\\lambda$, $\\nu_\\varepsilon$, $S_\\varepsilon$: 6)"),
+  Cantidad = c("2", "16.384", "16.386", "4", "4", "16.384", "16.388", "8", "16", "49.152", "49.168", "25"))
+kable(tr, format = "latex", booktabs = TRUE, escape = FALSE, align = "llr",
+      caption = "Número de parámetros e hiperparámetros por modelo ($P = 16\\,384$ píxeles)") |>
+  estilo() |> row_spec(c(4, 8), hline_after = TRUE)
+```
+
+Además de los hiperparámetros, cada algoritmo tiene parámetros de ajuste que no forman parte del modelo: las escalas de las propuestas de Metropolis-Hastings ($\delta$) y, en el modelo de Ising, el número $K$ de barridos de Gibbs de la imagen auxiliar.
+
+## Especificaciones
+
+### Modelo 1: Ising para la imagen binaria
+
+**Ecuaciones del modelo.** Cada píxel observado coincide con el verdadero con probabilidad $1-\rho$ y cambia de estado con probabilidad $\rho$, de forma independiente. La previa de la imagen es el modelo de Ising, que asigna mayor probabilidad a las configuraciones en las que los vecinos coinciden:
+\begin{align}
+\Pr(Y_i=y_i\mid X_i=x_i,\rho) &= \begin{cases}1-\rho, & y_i=x_i,\\ \rho, & y_i\neq x_i,\end{cases} \label{eq:ising-obs}\\
+p(\x\mid\beta) &= \frac{1}{Z(\beta)}\exp\Big\{\beta\sum_{i\sim j}x_ix_j\Big\},\qquad Z(\beta)=\sum_{\x'\in\{-1,+1\}^P}\exp\Big\{\beta\sum_{i\sim j}x'_ix'_j\Big\}, \label{eq:ising-prev}\\
+\beta &\sim G(a_\beta,b_\beta),\qquad \rho\sim \text{Beta}(a_\rho,b_\rho)\ \text{truncada en } (0,1/2). \nonumber
+\end{align}
+
+**Parámetros.** El parámetro de interacción $\beta>0$ controla la dependencia espacial: con $\beta=0$ los píxeles son independientes y, a medida que crece, la previa favorece regiones homogéneas más grandes. La probabilidad de cambio $\rho$ es el nivel de ruido. La restricción $\rho<1/2$ hace identificable el modelo: con $\rho>1/2$ la imagen invertida explicaría igual de bien los datos.
+
+**Hiperparámetros.** Se tomó $\beta\sim G(1,1)$, una previa exponencial con media 1 que deja probabilidad apreciable tanto por debajo como por encima del valor crítico del modelo de Ising en la rejilla, $\beta_c=\tfrac12\log(1+\sqrt2)\approx0{,}44$, donde cambia el comportamiento del campo. Para $\rho$ se tomó $\text{Beta}(1,1)$ truncada, es decir, una uniforme en $(0,1/2)$: no favorece ningún nivel de ruido dentro del rango identificable.
+
+**Condicionales completas.** La de cada píxel es una Bernoulli sobre $\{-1,+1\}$ (apéndice B.2),
+\[
+\Pr(X_i=+1\mid\resto)=\Big[1+\exp\Big\{-2\beta\sum_{j\in N_i}x_j-y_i\log\tfrac{1-\rho}{\rho}\Big\}\Big]^{-1},
+\]
+que depende solo de los vecinos y de $y_i$: el primer término empuja a $x_i$ hacia la mayoría de sus vecinos y el segundo hacia la observación. La de $\rho$ es una $\text{Beta}(a_\rho+m,\,b_\rho+P-m)$ truncada en $(0,1/2)$, donde $m$ es el número de píxeles en los que $\x$ y $\y$ difieren. La de $\beta$ no es conocida porque contiene $Z(\beta)$, una suma sobre $2^{16\,384}$ configuraciones.
+
+**Algoritmo de intercambio.** Para actualizar $\beta$ se propone $\beta^*=\beta+\varepsilon$, con $\varepsilon\sim N(0,\delta^2)$, y se simula una imagen auxiliar $\x^*$ con $K$ barridos de Gibbs del modelo de Ising con parámetro $\beta^*$, sin usar los datos. La propuesta se acepta con probabilidad
+\[
+\alpha=\min\Big\{1,\ \frac{p(\beta^*)}{p(\beta)}\exp\big[(\beta^*-\beta)\{S(\x)-S(\x^*)\}\big]\Big\},\qquad S(\x)=\sum_{i\sim j}x_ix_j .
+\]
+Como se muestra en el apéndice B.5, el producto $Z(\beta)Z(\beta^*)$ aparece en el numerador y en el denominador del cociente de Metropolis-Hastings y se cancela. La cancelación es exacta solo si $\x^*$ es una muestra exacta del modelo de Ising; con un número finito de barridos, $\x^*$ sigue la distribución de la cadena tras $K$ pasos, y el algoritmo es una aproximación cuyo error disminuye al crecer $K$. Se usó $K=`r cfg_is$K`$, con la cadena auxiliar iniciada en la imagen actual $\x$, que ya está cerca del régimen de interés y reduce el sesgo frente a un inicio aleatorio.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.62\textwidth]{figuras/dag_ising.pdf}
+\caption{Estructura del Modelo 1 (Ising). Cuadros grises: hiperparámetros. Círculos blancos: parámetros e imagen latente. Círculos grises: datos observados. La línea sin flecha representa la dependencia, no dirigida, entre un píxel y sus vecinos $N_i$.}
+\label{fig:dag-ising}
+\end{figure}
+
+### Modelo 2: GMRF para la imagen en escala de grises
+
+**Ecuaciones del modelo.** El ruido es gaussiano e independiente, y la previa de la imagen es un campo aleatorio gaussiano de Markov:
+\begin{align}
+Y_i\mid X_i,\sigma^2 &\overset{ind}{\sim} N(X_i,\sigma^2), \label{eq:gris-obs}\\
+p(\x\mid\mu,\tau,\lambda) &= \frac{|Q|^{1/2}}{(2\pi)^{P/2}}\exp\Big\{-\frac{\tau}{2}\sum_{i=1}^P(x_i-\mu)^2-\frac{\lambda}{2}\sum_{i\sim j}(x_i-x_j)^2\Big\},\qquad Q=\tau I+\lambda L, \label{eq:gris-prev}\\
+\sigma^2&\sim IG(a_\sigma,b_\sigma),\quad \mu\sim N(m_\mu,s^2_\mu),\quad \tau\sim G(a_\tau,b_\tau),\quad \lambda\sim G(a_\lambda,b_\lambda). \nonumber
+\end{align}
+Como $\sum_{i\sim j}(x_i-x_j)^2=\x^\top L\x$ y $L\uno=\bm 0$ (apéndice A), la previa \eqref{eq:gris-prev} es exactamente $\x\sim N_P(\mu\uno,Q^{-1})$.
+
+**Parámetros.** $\mu$ es la intensidad de referencia, $\tau$ controla cuánto se concentran las intensidades alrededor de ella y $\lambda$ regula la suavidad espacial, penalizando las diferencias entre vecinos. La condición $\tau>0$ garantiza que la previa sea propia: la Laplaciana tiene un valor propio nulo y, sin $\tau$, $Q$ sería singular. $\sigma^2$ es la varianza del ruido.
+
+**Hiperparámetros.** Para $\sigma^2$ se tomó $IG(2;\,0{,}02)$, con media $0{,}02$ (una desviación cercana a $0{,}14$) y varianza infinita, de modo que cubre con holgura los valores simulados, $0{,}0025$ a $0{,}04$. Para $\mu$, $N(0{,}5;\,0{,}25)$: centrada en la mitad de la escala y con desviación $0{,}5$, cubre todo el intervalo $[0,1]$. Para $\tau$ y $\lambda$, $G(1;\,0{,}01)$, exponenciales con media 100, poco informativas en la escala de precisiones de una imagen normalizada.
+
+**Condicionales completas.** La de cada píxel es normal (apéndice C.3):
+\[
+X_i\mid\resto\sim N\!\left(\frac{y_i/\sigma^2+\tau\mu+\lambda\sum_{j\in N_i}x_j}{1/\sigma^2+\tau+\lambda d_i},\ \frac{1}{1/\sigma^2+\tau+\lambda d_i}\right).
+\]
+Su media es un promedio ponderado de la observación (peso $1/\sigma^2$), la intensidad de referencia (peso $\tau$) y la suma de los vecinos (peso $\lambda$ por vecino). También son conocidas las de $\sigma^2$ (gamma inversa) y $\mu$ (normal). Las de $\tau$ y $\lambda$ no lo son, porque ambas aparecen en $|Q|^{1/2}=\prod_k(\tau+\lambda e_k)^{1/2}$, donde $e_k$ son los valores propios de $L$.
+
+**Papel del determinante.** El factor exponencial de la previa decrece en $\tau$ y en $\lambda$; el determinante $|Q|^{1/2}$ crece en ambos. Sin él, la posterior empujaría los dos parámetros hacia cero y los datos no podrían informar sobre la suavidad. El log-determinante se calculó con la factorización de Cholesky dispersa de $L+\kappa I$, con $\kappa=\tau/\lambda$, sin invertir $Q$; para no refactorizar en cada iteración se evaluó en una rejilla de 600 valores de $\log\kappa$ y se interpoló con un spline cúbico, con error menor que $10^{-4}$ frente a los valores propios exactos de la rejilla.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{figuras/dag_grises.pdf}
+\caption{Estructura del Modelo 2 (GMRF en escala de grises). Cuadros grises: hiperparámetros. Círculos blancos: parámetros e imagen latente. Círculos grises: datos observados. La línea sin flecha representa la dependencia entre vecinos.}
+\label{fig:dag-grises}
+\end{figure}
+
+### Modelo 3: GMRF multivariado para la imagen RGB
+
+**Ecuaciones del modelo.** Cada píxel es un vector de tres intensidades. El ruido es gaussiano trivariado con covarianza $\Sigma$, y la previa de la imagen extiende el GMRF a vectores:
+\begin{align}
+\bm Y_i\mid\bm X_i,\Sigma &\overset{ind}{\sim} N_3(\bm X_i,\Sigma), \label{eq:rgb-obs}\\
+\x\mid\bmu,\Omega,\lambda &\sim N_{3P}\big(\uno_P\otimes\bmu,\ Q^{-1}\big),\qquad Q=(I_P+\lambda L)\otimes\Omega, \label{eq:rgb-prev}\\
+\Sigma&\sim IW_3(\nu_\varepsilon,S_\varepsilon),\quad \bmu\sim N_3(\bm m_\mu,V_\mu),\quad \Omega\sim W_3(\nu_\Omega,S_\Omega),\quad \lambda\sim G(a_\lambda,b_\lambda). \nonumber
+\end{align}
+
+**Parámetros.** $\bmu$ es el vector de intensidades de referencia, $\lambda$ controla la suavidad espacial y $\Omega$ es una matriz de precisión entre canales: regula la variabilidad de cada canal y la dependencia entre ellos. El producto de Kronecker permite que una sola estructura espacial ($I_P+\lambda L$) actúe sobre los tres canales a la vez. $\Sigma$ es la covarianza del ruido y admite correlación entre canales.
+
+**Hiperparámetros.** $\Sigma\sim IW_3(5;\,0{,}02\,I_3)$, con media $0{,}02\,I_3$, igual en escala a la previa del modelo en grises. $\bmu\sim N_3(0{,}5\cdot\uno;\,0{,}25\,I_3)$, por la misma razón que en el modelo 2. $\Omega\sim W_3(4;\,2{,}5\,I_3)$, con media $10\,I_3$ y solo un grado de libertad por encima del mínimo, lo que la hace poco informativa. $\lambda\sim G(1;\,0{,}1)$, exponencial con media 10.
+
+**Condicionales completas.** La de cada píxel es normal trivariada (apéndice D.3):
+\[
+\x_i\mid\resto\sim N_3(\bm m_i,V_i),\quad V_i=\{\Sigma^{-1}+(1+\lambda d_i)\Omega\}^{-1},\quad \bm m_i=V_i\Big\{\Sigma^{-1}\y_i+\Omega\Big(\bmu+\lambda\sum_{j\in N_i}\x_j\Big)\Big\},
+\]
+que depende de la observación, de los vecinos y de los parámetros. Como $V_i$ depende de $i$ solo a través de $d_i\in\{2,3,4\}$, hay tres matrices de covarianza distintas por iteración. También son conocidas las de $\Sigma$ (Wishart inversa), $\bmu$ (normal trivariada) y $\Omega$ (Wishart). La de $\lambda$ no lo es, porque contiene $|I_P+\lambda L|^{3/2}$.
+
+**Papel del determinante.** Por las propiedades del producto de Kronecker, $|Q|^{1/2}=|I_P+\lambda L|^{3/2}|\Omega|^{P/2}$. El primer factor cumple para $\lambda$ el mismo papel que en el modelo 2; el exponente $3/2$ refleja los tres canales. El segundo no depende de $\lambda$ y es el que convierte la condicional de $\Omega$ en una Wishart. Solo hay que calcular el determinante de la matriz dispersa $P\times P$, no el de $Q$, que es $3P\times3P$.
+
+**Actualización de $\lambda$.** A posteriori, $\lambda$ y $\Omega$ están muy correlacionadas: los datos identifican bien el producto $\lambda\Omega$ y mal cada factor por separado. Con la condicional completa, $\lambda$ casi no se mueve dada $\Omega$ y las cadenas no convergían ($\hat R>1{,}5$ en una prueba preliminar). Por eso el paso de Metropolis-Hastings se aplica a la condicional de $\lambda$ con $\Omega$ integrada (apéndice D.7), seguido inmediatamente de $\Omega\mid\lambda,\resto$. Esa pareja equivale a actualizar el bloque $(\lambda,\Omega)$ y deja invariante la misma distribución posterior.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{figuras/dag_rgb.pdf}
+\caption{Estructura del Modelo 3 (GMRF multivariado RGB). Cuadros grises: hiperparámetros. Círculos blancos: parámetros e imagen latente. Círculos grises: datos observados. La línea sin flecha representa la dependencia entre vecinos.}
+\label{fig:dag-rgb}
+\end{figure}
+
+## Configuración MCMC y ajuste de las propuestas
+
+En los tres modelos, los píxeles se actualizaron con un muestreador de Gibbs por colores. La rejilla de cuatro vecinos es bipartita, como un tablero de ajedrez: dados los píxeles de un color, los del otro son condicionalmente independientes, así que pueden actualizarse todos a la vez sin dejar de ser un muestreador de Gibbs válido. Para cada escenario se corrieron tres cadenas con valores iniciales dispersos (la imagen observada, una imagen constante o aleatoria, y parámetros iniciales por debajo y por encima de los valores plausibles). Tras el calentamiento se guardó una de cada `r cfg_is$thin`, `r cfg_gr$thin` y `r cfg_rg$thin` iteraciones, respectivamente, de modo que quedan `r numt(n_guard(cfg_is), 0)` muestras por cadena y `r numt(3 * n_guard(cfg_is), 0)` por escenario (cuadro \ref{tab:tab-mcmc}).
+
+Las escalas de las propuestas se eligieron con corridas piloto cortas sobre una rejilla de valores, buscando una tasa de aceptación entre 30 % y 50 %. En $\tau$ y $\lambda$ la caminata aleatoria es en escala logarítmica, $\log\theta^*=\log\theta+\delta z$, con $z\sim N(0,1)$; ahí $\delta$ es un cambio relativo (por ejemplo, $\delta=0{,}03$ mueve $\lambda$ alrededor de 3 %), y el cociente de aceptación incluye el jacobiano $\theta^*/\theta$. En $\beta$ la propuesta es en la escala original, como en el enunciado. Con un mismo $\delta$ para $\beta$, la aceptación baja al aumentar el ruido, por eso se usó una escala por escenario. Como $\delta$ es un parámetro del algoritmo y no del modelo, ajustarlo por escenario no cambia las condiciones del análisis.
+
+```{r tab-mcmc}
+tm <- tibble(
+  Modelo = c("Ising", "", "", "GMRF grises", "", "", "", "", "", "GMRF RGB", "", ""),
+  Param = c(rep("$\\beta$", 3), rep("$\\tau$", 3), rep("$\\lambda$", 3), rep("$\\lambda$", 3)),
+  Ruido = rep(c("0,05", "0,10", "0,20"), 4),
+  delta = c(numt(delta_is, 4), rep(numt(cfg_gr$delta_tau, 2), 3), rep(numt(cfg_gr$delta_lambda, 2), 3), rep(numt(cfg_rg$delta_lambda, 2), 3)),
+  Escala = c(rep("original", 3), rep("logarítmica", 9)),
+  Acept = pctl(acc),
+  Iter = c(rep(numt(cfg_is$n_iter, 0), 3), rep(numt(cfg_gr$n_iter, 0), 6), rep(numt(cfg_rg$n_iter, 0), 3)),
+  Burn = c(rep(numt(cfg_is$burn, 0), 3), rep(numt(cfg_gr$burn, 0), 6), rep(numt(cfg_rg$burn, 0), 3)),
+  Thin = c(rep(cfg_is$thin, 3), rep(cfg_gr$thin, 6), rep(cfg_rg$thin, 3)))
+kable(tm, format = "latex", booktabs = TRUE, escape = FALSE, align = "llrrlrrrr",
+      col.names = c("Modelo", "Parámetro", "$\\rho_0$ o $\\sigma_0$", "$\\delta$", "Escala", "Aceptación", "Iteraciones", "Calentamiento", "Adelgazamiento"),
+      caption = "Configuración de las cadenas y tasas de aceptación de Metropolis-Hastings (promedio de las tres cadenas)") |>
+  estilo() |> row_spec(c(3, 9), hline_after = TRUE)
+```
+
+Las tasas de aceptación están entre `r pct(min(acc))` y `r pct(max(acc))`. Los demás parámetros (los píxeles, $\rho$, $\sigma^2$, $\mu$, $\bmu$, $\Sigma$ y $\Omega$) se actualizan por Gibbs, que acepta siempre.
+
+## Convergencia de la log-verosimilitud
+
+Como diagnóstico visual de estabilidad se examinó la log-verosimilitud de medición, $\log p(\y\mid\x,\text{ruido})$, evaluada en cada muestra guardada. Mide qué tan bien la imagen latente de esa iteración reproduce la imagen observada. Las figuras \ref{fig:ll-ising} a \ref{fig:ll-rgb} muestran las tres cadenas de cada escenario.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/ising_traza_loglik_05.pdf}\caption{$\rho_0=0{,}05$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/ising_traza_loglik_10.pdf}\caption{$\rho_0=0{,}10$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/ising_traza_loglik_20.pdf}\caption{$\rho_0=0{,}20$}\end{subfigure}
+\caption{Log-verosimilitud de medición del modelo de Ising a lo largo de las muestras guardadas, por cadena. La línea discontinua es la media.}
+\label{fig:ll-ising}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/grises_traza_loglik_05.pdf}\caption{$\sigma_0=0{,}05$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/grises_traza_loglik_10.pdf}\caption{$\sigma_0=0{,}10$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/grises_traza_loglik_20.pdf}\caption{$\sigma_0=0{,}20$}\end{subfigure}
+\caption{Log-verosimilitud de medición del GMRF en escala de grises.}
+\label{fig:ll-grises}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_traza_loglik_05.pdf}\caption{$\sigma_0=0{,}05$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_traza_loglik_10.pdf}\caption{$\sigma_0=0{,}10$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_traza_loglik_20.pdf}\caption{$\sigma_0=0{,}20$}\end{subfigure}
+\caption{Log-verosimilitud de medición del GMRF multivariado RGB.}
+\label{fig:ll-rgb}
+\end{figure}
+
+En todos los escenarios las tres cadenas oscilan alrededor del mismo nivel, sin tendencias, y se superponen desde la primera muestra guardada: el calentamiento fue suficiente y las cadenas exploran la misma región. El cuadro \ref{tab:tab-loglik} resume la log-verosimilitud. Su nivel cambia mucho entre escenarios porque los datos cambian; lo que interesa es que, dentro de cada escenario, la dispersión es estable y similar entre cadenas.
+
+```{r tab-loglik}
+tl <- bind_rows(
+  is_ll |> rename(nivel = rho0) |> mutate(Modelo = "Ising"),
+  gr_ll |> rename(nivel = sigma0) |> mutate(Modelo = "GMRF grises"),
+  rg_ll |> rename(nivel = sigma0) |> mutate(Modelo = "GMRF RGB")) |>
+  mutate(Modelo = ifelse(duplicated(Modelo), "", Modelo), nivel = numt(nivel, 2),
+         media = numt(media, 1), de = numt(de, 1), rango = paste0("$[", num(minimo, 1), ";\\ ", num(maximo, 1), "]$")) |>
+  select(Modelo, nivel, media, de, rango)
+kable(tl, format = "latex", booktabs = TRUE, escape = FALSE, align = "lrrrr",
+      col.names = c("Modelo", "$\\rho_0$ o $\\sigma_0$", "Media", "Desv. estándar", "Rango"),
+      caption = "Resumen de la log-verosimilitud de medición sobre las muestras guardadas") |> estilo()
+```
+
+Como diagnóstico formal entre cadenas se calculó el factor de reducción de escala $\hat R$ de Gelman y Rubin sobre las tres cadenas, con el criterio $\hat R<1{,}1$. El cuadro \ref{tab:tab-rhat} reporta el máximo por escenario: en ningún parámetro global ni en la log-verosimilitud supera `r numt(max(rhat_max), 3)`, así que no hay indicios de falta de convergencia.
+
+```{r tab-rhat}
+trh <- tibble(
+  nivel = c("0,05", "0,10", "0,20"),
+  is = sapply(c(0.05, 0.10, 0.20), \(n) numt(max(is_res$rhat[abs(is_res$rho0 - n) < 1e-9]), 3)),
+  gr = sapply(c(0.05, 0.10, 0.20), \(n) numt(max(gr_res$rhat[abs(gr_res$sigma0 - n) < 1e-9]), 3)),
+  rg = sapply(c(0.05, 0.10, 0.20), \(n) numt(max(rg_res$rhat[abs(rg_res$sigma0 - n) < 1e-9]), 3)))
+kable(trh, format = "latex", booktabs = TRUE, escape = FALSE, align = "lrrr",
+      col.names = c("$\\rho_0$ o $\\sigma_0$", "Ising", "GMRF grises", "GMRF RGB"),
+      caption = "Máximo de $\\hat R$ entre los parámetros globales y la log-verosimilitud, por escenario") |> estilo()
+```
+
+## Tamaños efectivos de muestra
+
+El tamaño efectivo de muestra (ESS) indica a cuántas muestras independientes equivalen las `r numt(3 * n_guard(cfg_is), 0)` muestras guardadas de cada escenario, una vez descontada la autocorrelación. Como criterio se exige ESS mayor que 500 en todos los parámetros y, preferiblemente, mayor que 1000. Para los hiperparámetros se usó el estimador espectral de `coda`. Para los píxeles no se guardaron las trazas completas (serían `r numt(16384, 0)` o `r numt(49152, 0)` series por escenario), así que el ESS se estimó con medias por lotes de 100 muestras guardadas. Los cuadros \ref{tab:tab-ess-ising} a \ref{tab:tab-ess-rgb} resumen el ESS por familia de parámetros.
+
+```{r prep-fam}
+fam_tab <- function(d, tipo, d_dig, nombres) {
+  d |> rename(nivel = 1) |> filter(medida == tipo) |>
+    mutate(familia = nombres[familia], nivel = numt(nivel, 2),
+           across(c(min, q1, mediana, media, q3, max), \(z) if (tipo == "ESS") numt(z, 0) else cie(z, 2))) |>
+    select(nivel, familia, n, min, q1, mediana, media, q3, max)
+}
+nom_is <- c(beta = "$\\beta$", rho = "$\\rho$", x = "Píxeles $x_i$")
+nom_gr <- c(mu = "$\\mu$", tau = "$\\tau$", lambda = "$\\lambda$", sigma2 = "$\\sigma^2$", x = "Píxeles $x_i$")
+nom_rg <- c(mu = "$\\bmu$", lambda = "$\\lambda$", Sigma = "$\\Sigma$", Omega = "$\\Omega$", x = "Píxeles $\\x_i$")
+cols_fam <- c("Ruido", "Familia", "$n$", "Mín.", "Q1", "Mediana", "Media", "Q3", "Máx.")
+```
+
+```{r tab-ess-ising}
+t <- fam_tab(is_fam, "ESS", 0, nom_is)
+kable(t, format = "latex", booktabs = TRUE, escape = FALSE, align = "llrrrrrrr", col.names = cols_fam,
+      caption = "Resumen de cinco números del ESS por familia de parámetros, modelo de Ising") |> estilo() |>
+  collapse_rows(1, latex_hline = "major", valign = "middle")
+```
+
+```{r tab-ess-grises}
+t <- fam_tab(gr_fam, "ESS", 0, nom_gr)
+kable(t, format = "latex", booktabs = TRUE, escape = FALSE, align = "llrrrrrrr", col.names = cols_fam,
+      caption = "Resumen de cinco números del ESS por familia de parámetros, GMRF en escala de grises") |> estilo() |>
+  collapse_rows(1, latex_hline = "major", valign = "middle")
+```
+
+```{r tab-ess-rgb}
+t <- fam_tab(rg_fam, "ESS", 0, nom_rg)
+kable(t, format = "latex", booktabs = TRUE, escape = FALSE, align = "llrrrrrrr", col.names = cols_fam,
+      caption = "Resumen de cinco números del ESS por familia de parámetros, GMRF multivariado RGB") |> estilo() |>
+  collapse_rows(1, latex_hline = "major", valign = "middle")
+```
+
+Todos los parámetros globales superan el umbral de 500; el mínimo es `r numt(min(ess_min_par), 0)`. Los más lentos son $\beta$ con el ruido más alto, porque cada paso del algoritmo de intercambio depende de una imagen auxiliar simulada, y algunas entradas de $\Sigma$ y $\Omega$ con $\sigma_0=0{,}20$, por la correlación posterior entre ellas. Los píxeles tienen ESS mucho mayores, con medianas cercanas al número de muestras guardadas, porque el Gibbs por colores los renueva todos en cada iteración. En el modelo de Ising, la columna $n$ es menor que $P$ cuando algunos píxeles no cambian de estado en ninguna muestra: su varianza posterior es cero y el ESS no está definido. Las mezclas más lentas no están en los píxeles sino en los parámetros de suavidad y de ruido.
+
+## Errores de Monte Carlo
+
+El error de Monte Carlo (EMC) mide la incertidumbre numérica de una media posterior por usar un número finito de muestras: $\text{EMC}=\text{DE}/\sqrt{\text{ESS}}$. Para los píxeles se calculó con las medias por lotes, centradas en la media de las tres cadenas, de modo que también recoge las diferencias entre cadenas. Los cuadros \ref{tab:tab-emc-ising} a \ref{tab:tab-emc-rgb} lo resumen en la escala de cada parámetro.
+
+```{r tab-emc-ising}
+t <- fam_tab(is_fam, "EMC", 0, nom_is)
+kable(t, format = "latex", booktabs = TRUE, escape = FALSE, align = "llrrrrrrr", col.names = cols_fam,
+      caption = "Resumen de cinco números del error de Monte Carlo, modelo de Ising (para los píxeles, en la escala de $\\Pr(X_i=+1\\mid\\y)$)") |> estilo() |>
+  collapse_rows(1, latex_hline = "major", valign = "middle")
+```
+
+```{r tab-emc-grises}
+t <- fam_tab(gr_fam, "EMC", 0, nom_gr)
+kable(t, format = "latex", booktabs = TRUE, escape = FALSE, align = "llrrrrrrr", col.names = cols_fam,
+      caption = "Resumen de cinco números del error de Monte Carlo, GMRF en escala de grises") |> estilo() |>
+  collapse_rows(1, latex_hline = "major", valign = "middle")
+```
+
+```{r tab-emc-rgb}
+t <- fam_tab(rg_fam, "EMC", 0, nom_rg)
+kable(t, format = "latex", booktabs = TRUE, escape = FALSE, align = "llrrrrrrr", col.names = cols_fam,
+      caption = "Resumen de cinco números del error de Monte Carlo, GMRF multivariado RGB") |> estilo() |>
+  collapse_rows(1, latex_hline = "major", valign = "middle")
+```
+
+En los modelos gaussianos, el EMC de los píxeles es de un orden menor que su desviación posterior: por ejemplo, con $\sigma_0=0{,}10$ en grises la mediana del EMC es `r cie(gr_fam$mediana[gr_fam$sigma0 == 0.10 & gr_fam$familia == "x" & gr_fam$medida == "EMC"], 2)`, frente a una desviación posterior media de `r numt(gr_met$de_post_media[2], 3)`. En el modelo de Ising, el EMC de $\Pr(X_i=+1\mid\y)$ es pequeño frente a la escala de una probabilidad. En todos los casos, lo que limita la precisión de las estimaciones es la incertidumbre de la posterior, no el número de muestras.
+
+## Criterios de información
+
+Para medir cuánto aporta la dependencia espacial se calcularon el DIC y el WAIC. En ambos, un valor menor indica mejor desempeño predictivo relativo. Como el modelo tiene una imagen latente, se usaron dos focos. El foco **condicional** usa la verosimilitud de medición $p(\y\mid\x,\text{ruido})$: evalúa qué tan bien la imagen latente reproduce los datos. El foco **integrado** usa $p(\y\mid\text{parámetros globales})$, con la imagen marginalizada: evalúa la capacidad del modelo para explicar los datos sin condicionar en el valor puntual de cada píxel. En los modelos gaussianos esa marginal es exacta, porque la base de cosenos de la rejilla diagonaliza $L$ y en ella los coeficientes de $\y$ son independientes. En el modelo de Ising no hay versión integrada: exigiría sumar sobre las $2^P$ imágenes.
+
+```{r tab-criterios}
+tc <- bind_rows(
+  gr_cri |> mutate(Modelo = "GMRF grises"),
+  rg_cri |> mutate(Modelo = "GMRF RGB")) |>
+  mutate(Modelo = ifelse(duplicated(Modelo), "", Modelo), sigma0 = numt(sigma0, 2),
+         across(c(waic, dic_cond, dic_int, dic_int_sin_espacio), \(z) numt(z, 0)), p_dic_int = numt(p_dic_int, 1)) |>
+  select(Modelo, sigma0, waic, dic_cond, dic_int, p_dic_int, dic_int_sin_espacio)
+kable(tc, format = "latex", booktabs = TRUE, escape = FALSE, align = "lrrrrrr",
+      col.names = c("Modelo", "$\\sigma_0$", "WAIC", "DIC", "DIC", "$p_D$", "DIC sin dependencia"),
+      caption = "Criterios de información de los modelos gaussianos") |>
+  add_header_above(c(" " = 2, "Condicional" = 2, "Integrado" = 2, "Referencia" = 1)) |> estilo()
+```
+
+El foco condicional no sirve para decidir cuánto suavizar: premia a los modelos que dejan la imagen latente pegada a los datos, y su penalización por complejidad es enorme porque hay un parámetro por píxel. El foco pertinente es el integrado, que se compara con un modelo de referencia sin dependencia espacial, con los píxeles independientes e idénticamente distribuidos, evaluado en su máximo verosímil. La dependencia espacial mejora el ajuste de manera sustancial en todos los escenarios: con $\sigma_0=0{,}10$, el DIC integrado pasa de `r numt(gr_cri$dic_int_sin_espacio[2], 0)` a `r numt(gr_cri$dic_int[2], 0)` en grises y de `r numt(rg_cri$dic_int_sin_espacio[2], 0)` a `r numt(rg_cri$dic_int[2], 0)` en color. Su complejidad efectiva es pequeña ($p_D$ entre `r numt(min(c(gr_cri$p_dic_int, rg_cri$p_dic_int)), 1)` y `r numt(max(c(gr_cri$p_dic_int, rg_cri$p_dic_int)), 1)`), cercana al número de parámetros globales. Los criterios no son comparables entre niveles de ruido ni entre imágenes, porque los datos cambian.
+
+## Validación con datos simulados del modelo
+
+Antes de aplicar los muestreadores a las imágenes reales, se verificó su implementación con datos simulados desde el propio modelo, con parámetros conocidos. Si el código es correcto, los valores verdaderos deben caer dentro de sus intervalos posteriores. El cuadro \ref{tab:tab-validacion} muestra que los `r nrow(val)` parámetros caen dentro de su intervalo de credibilidad del 95 %.
+
+```{r tab-validacion}
+tvd <- val |> mutate(modelo = c(ising = "Ising", grises = "Grises", rgb = "RGB")[modelo],
+                     modelo = ifelse(duplicated(modelo), "", modelo),
+                     parametro = gsub("_([A-Z]+)$", "_{\\1}", parametro),
+                     parametro = gsub("beta", "\\\\beta", gsub("rho", "\\\\rho", gsub("lambda", "\\\\lambda", gsub("sigma2", "\\\\sigma^2",
+                                 gsub("tau", "\\\\tau", gsub("^mu", "\\\\mu", gsub("Sigma", "\\\\Sigma", gsub("Omega", "\\\\Omega", parametro)))))))),
+                     parametro = paste0("$", parametro, "$"),
+                     ic = paste0("$[", num(q025, 4), ";\\ ", num(q975, 4), "]$"),
+                     verdad = numt(verdad, 3), media = numt(media, 4), dentro = ifelse(dentro, "Sí", "No")) |>
+  select(modelo, parametro, verdad, media, ic, dentro)
+kable(tvd, format = "latex", booktabs = TRUE, escape = FALSE, align = "llrrrc",
+      col.names = c("Modelo", "Parámetro", "Verdadero", "Media posterior", "IC 95 \\%", "Dentro"),
+      caption = "Validación de los muestreadores con datos simulados desde cada modelo") |> estilo()
+```
+
+# RESULTADOS
+
+## Imagen binaria
+
+### Restauración y mapa de probabilidades
+
+La imagen restaurada asigna a cada píxel el estado con mayor probabilidad posterior, $\hat x_i=+1$ si $\pi_i=\Pr(X_i=+1\mid\y)>1/2$. Las figuras \ref{fig:ising-05} a \ref{fig:ising-20} muestran, para cada nivel de ruido, la imagen contaminada, la restaurada, los píxeles mal recuperados, el mapa de $\pi_i$ y la varianza posterior de cada píxel, $\pi_i(1-\pi_i)$, que vale cero cuando el modelo está seguro y $0{,}25$ cuando duda por completo. La imagen original es la de la figura \ref{fig:originales}a.
+
+```{r ising-figs, results="asis"}
+niveles <- c("05", "10", "20"); rotulo <- c("0{,}05", "0{,}10", "0{,}20")
+for (e in 1:3) {
+  k <- niveles[e]
+  cat(sprintf('
+\\begin{figure}[H]
+\\centering
+\\begin{subfigure}{0.31\\textwidth}\\includegraphics[width=\\linewidth]{figuras/ising_%s_contaminada.png}\\caption{Contaminada}\\end{subfigure}\\hfill
+\\begin{subfigure}{0.31\\textwidth}\\includegraphics[width=\\linewidth]{figuras/ising_%s_restaurada.png}\\caption{Restaurada}\\end{subfigure}\\hfill
+\\begin{subfigure}{0.31\\textwidth}\\includegraphics[width=\\linewidth]{figuras/ising_%s_error.png}\\caption{Píxeles mal recuperados}\\end{subfigure}\\\\[4pt]
+\\begin{subfigure}{0.37\\textwidth}\\includegraphics[width=\\linewidth]{figuras/ising_%s_prob.png}\\caption{$\\Pr(X_i=+1\\mid\\y)$}\\end{subfigure}\\hspace{1cm}
+\\begin{subfigure}{0.37\\textwidth}\\includegraphics[width=\\linewidth]{figuras/ising_%s_var.png}\\caption{Varianza posterior $\\pi_i(1-\\pi_i)$}\\end{subfigure}
+\\caption{Restauración de la imagen binaria con $\\rho_0=%s$.}
+\\label{fig:ising-%s}
+\\end{figure}
+', k, k, k, k, k, rotulo[e], k))
+}
+```
+
+```{r tab-ising-met}
+tim <- is_met |> mutate(nivel = numt(rho0, 2), flips = pctl(flips_realizados),
+                        tot = paste(pctl(acierto_contaminada), "$\\to$", pctl(acierto_restaurada)),
+                        bor = paste(pctl(acierto_borde_contaminada), "$\\to$", pctl(acierto_borde_restaurada)),
+                        int = paste(pctl(acierto_interior_contaminada), "$\\to$", pctl(acierto_interior_restaurada)),
+                        ib = numt(incertidumbre_borde, 3), ii = numt(incertidumbre_interior, 3)) |>
+  select(nivel, flips, tot, bor, int, ib, ii)
+kable(tim, format = "latex", booktabs = TRUE, escape = FALSE, align = "rrrrrrr",
+      col.names = c("$\\rho_0$", "Cambios simulados", "Total", "Bordes", "Interior", "Bordes", "Interior"),
+      caption = "Proporción de píxeles correctamente recuperados (contaminada $\\to$ restaurada) y varianza posterior media $\\pi_i(1-\\pi_i)$") |>
+  add_header_above(c(" " = 2, "Píxeles correctos" = 3, "Varianza posterior media" = 2)) |> estilo()
+```
+
+La restauración corrige casi todo el ruido en las regiones homogéneas (cuadro \ref{tab:tab-ising-met}). Con $\rho_0=0{,}10$ se simuló un `r pct(is_met$flips_realizados[2])` de píxeles cambiados y la imagen restaurada acierta en el `r pct(is_met$acierto_restaurada[2])`. Los píxeles de borde, los que tienen al menos un vecino de distinto estado en la imagen original, son la excepción: con ruido bajo y medio la restauración apenas cambia su proporción de aciertos, y con ruido alto la mejora es modesta (de `r pct(is_met$acierto_borde_contaminada[3])` a `r pct(is_met$acierto_borde_restaurada[3])`). La razón es que la previa de Ising empuja cada píxel hacia la mayoría de sus vecinos, y en un borde esa mayoría es justamente la incorrecta para la mitad de los píxeles. Los errores que quedan (figuras \ref{fig:ising-05}c a \ref{fig:ising-20}c) están casi todos sobre el contorno de la silueta y en las partes delgadas, como las patas y las orejas.
+
+El mapa de probabilidades muestra lo que aporta la posterior más allá de la imagen restaurada. La varianza posterior media de los bordes es entre `r numt(min(is_met$incertidumbre_borde / is_met$incertidumbre_interior), 1)` y `r numt(max(is_met$incertidumbre_borde / is_met$incertidumbre_interior), 1)` veces la del interior: el modelo sabe dónde está inseguro. En el interior, las dudas se concentran en píxeles aislados que el ruido cambió y que tienen pocos vecinos a favor del estado correcto.
+
+### Distribuciones posteriores de $\beta$ y $\rho$
+
+```{r tab-ising-post}
+tip <- is_res |> filter(parametro != "loglik") |>
+  mutate(nivel = numt(rho0, 2), parametro = c(beta = "$\\beta$", rho = "$\\rho$")[parametro],
+         media = numt(media, 4), de = numt(de, 4), ic = paste0("$[", num(q025, 4), ";\\ ", num(q975, 4), "]$"),
+         verdad = ifelse(parametro == "$\\rho$", numt(rho0, 2), "-")) |>
+  select(nivel, parametro, verdad, media, de, ic)
+kable(tip, format = "latex", booktabs = TRUE, escape = FALSE, align = "llrrrr",
+      col.names = c("$\\rho_0$", "Parámetro", "Valor simulado", "Media", "Desv. estándar", "IC 95 \\%"),
+      caption = "Resumen posterior de los parámetros del modelo de Ising") |> estilo() |>
+  collapse_rows(1, latex_hline = "major", valign = "middle")
+```
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/ising_traza_beta_05.pdf}\caption{$\beta$, $\rho_0=0{,}05$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/ising_traza_beta_10.pdf}\caption{$\beta$, $\rho_0=0{,}10$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/ising_traza_beta_20.pdf}\caption{$\beta$, $\rho_0=0{,}20$}\end{subfigure}\\[4pt]
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/ising_traza_rho_05.pdf}\caption{$\rho$, $\rho_0=0{,}05$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/ising_traza_rho_10.pdf}\caption{$\rho$, $\rho_0=0{,}10$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/ising_traza_rho_20.pdf}\caption{$\rho$, $\rho_0=0{,}20$}\end{subfigure}
+\caption{Trazas de $\beta$ y $\rho$ por cadena. La línea discontinua es la media posterior.}
+\label{fig:ising-trazas}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.42\textwidth}\includegraphics[width=\linewidth]{figuras/ising_post_beta.pdf}\caption{$\beta$}\end{subfigure}\hspace{0.5cm}
+\begin{subfigure}{0.48\textwidth}\includegraphics[width=\linewidth]{figuras/ising_post_rho.pdf}\caption{$\rho$; la línea discontinua es el valor simulado $\rho_0$}\end{subfigure}
+\caption{Densidades posteriores de los parámetros del modelo de Ising para los tres niveles de ruido.}
+\label{fig:ising-post}
+\end{figure}
+
+Las trazas (figura \ref{fig:ising-trazas}) no muestran tendencias y las tres cadenas se mezclan. La posterior de $\rho$ es muy concentrada, pero queda sistemáticamente por debajo del valor simulado (figura \ref{fig:ising-post}b): con $\rho_0=0{,}10$ su media es `r numt(v(is_res, 0.10, "rho"), 3)` y el intervalo del 95 % no contiene a $\rho_0$. El modelo atribuye a la imagen verdadera parte de los cambios que en realidad fueron ruido, sobre todo en los bordes y en las partes delgadas, donde una configuración irregular es plausible bajo la previa. Como $\rho$ se estima a partir de los píxeles en los que la imagen latente y la observada difieren, cada error de ese tipo resta un cambio al conteo. El intervalo de $\rho$ refleja la incertidumbre dado el modelo, no el error por especificación.
+
+La media posterior de $\beta$ baja al aumentar el ruido, de `r numt(v(is_res, 0.05, "beta"), 3)` a `r numt(v(is_res, 0.20, "beta"), 3)`. Con más ruido, la imagen latente que la cadena muestrea es más irregular, sus vecinos coinciden menos y la verosimilitud de $\beta$ se desplaza hacia valores menores. Los tres valores están por encima del crítico $\beta_c\approx0{,}44$, el régimen en el que el modelo de Ising forma regiones grandes y homogéneas.
+
+### Influencia de $\beta$
+
+Para aislar el efecto de la dependencia espacial se repitió la restauración con $\rho_0=0{,}10$ fijando $\beta$ en cinco valores (figura \ref{fig:ising-sens} y cuadro \ref{tab:tab-ising-sens}). El valor estimado está cerca de `r numt(v(is_res, 0.10, "beta"), 2)`.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.31\textwidth}\includegraphics[width=\linewidth]{figuras/ising_10_contaminada.png}\caption{Contaminada}\end{subfigure}\hfill
+\begin{subfigure}{0.31\textwidth}\includegraphics[width=\linewidth]{figuras/ising_sens_beta_0.png}\caption{$\beta=0$}\end{subfigure}\hfill
+\begin{subfigure}{0.31\textwidth}\includegraphics[width=\linewidth]{figuras/ising_sens_beta_025.png}\caption{$\beta=0{,}25$}\end{subfigure}\\[4pt]
+\begin{subfigure}{0.31\textwidth}\includegraphics[width=\linewidth]{figuras/ising_sens_beta_05.png}\caption{$\beta=0{,}5$}\end{subfigure}\hfill
+\begin{subfigure}{0.31\textwidth}\includegraphics[width=\linewidth]{figuras/ising_sens_beta_1.png}\caption{$\beta=1$}\end{subfigure}\hfill
+\begin{subfigure}{0.31\textwidth}\includegraphics[width=\linewidth]{figuras/ising_sens_beta_2.png}\caption{$\beta=2$}\end{subfigure}
+\caption{Restauración con $\beta$ fijo ($\rho_0=0{,}10$).}
+\label{fig:ising-sens}
+\end{figure}
+
+```{r tab-ising-sens}
+tis <- is_sens |> mutate(beta = numt(beta, 2), across(c(acierto, acierto_borde, acierto_interior), pctl), rho_media = numt(rho_media, 4))
+kable(tis, format = "latex", booktabs = TRUE, escape = FALSE, align = "rrrrr",
+      col.names = c("$\\beta$ fijo", "Píxeles correctos", "Bordes", "Interior", "Media posterior de $\\rho$"),
+      caption = "Restauración con $\\beta$ fijo ($\\rho_0=0{,}10$)") |> estilo()
+```
+
+Sin dependencia espacial ($\beta=0$) la restauración es la propia imagen observada: cada píxel solo tiene su observación. Con $\beta=0{,}25$ ocurre lo mismo, porque la cadena cae en una solución degenerada en la que $\rho$ se va a cero y la imagen latente copia los datos; la dependencia es demasiado débil para competir con la verosimilitud. A partir de $\beta=0{,}5$ el ruido del interior desaparece. Con $\beta=1$ el interior queda casi perfecto, y con $\beta=2$ la previa domina: el interior sigue limpio, pero se pierden los detalles finos y la proporción de bordes correctos cae a `r pct(is_sens$acierto_borde[5])`. Ese es el compromiso que controla $\beta$: más dependencia limpia mejor las regiones homogéneas y borra más bordes. Estimar $\beta$ evita tener que elegir ese punto a mano, y el valor estimado cae en la zona en la que ambos aspectos están bien.
+
+### Efecto del nivel de ruido
+
+Al pasar de $\rho_0=0{,}05$ a $0{,}20$, la proporción de píxeles correctos de la imagen restaurada baja de `r pct(is_met$acierto_restaurada[1])` a `r pct(is_met$acierto_restaurada[3])`, mientras que la de la imagen contaminada baja de `r pct(is_met$acierto_contaminada[1])` a `r pct(is_met$acierto_contaminada[3])`: la ganancia de la restauración crece con el ruido. Las regiones homogéneas se recuperan bien en los tres niveles. Lo que se deteriora son los bordes y los detalles: con $\rho_0=0{,}20$ el contorno se vuelve irregular, las patas pierden píxeles y aparecen pequeñas manchas que el modelo confunde con estructura (figura \ref{fig:ising-20}). La incertidumbre crece en la misma medida: la varianza posterior media de los bordes pasa de `r numt(is_met$incertidumbre_borde[1], 3)` a `r numt(is_met$incertidumbre_borde[3], 3)`, y la banda de píxeles dudosos alrededor del contorno se ensancha.
+
+## Imagen en escala de grises
+
+### Restauración e incertidumbre
+
+La restauración es la media posterior de cada píxel, $\hat x_i=E(X_i\mid\y)$, y su incertidumbre la desviación estándar posterior. Las figuras \ref{fig:gris-05} a \ref{fig:gris-20} muestran, por nivel de ruido, la imagen contaminada, la restaurada, la desviación posterior y el error absoluto $|x_i^{(0)}-\hat x_i|$.
+
+```{r gris-figs, results="asis"}
+for (e in 1:3) {
+  k <- niveles[e]
+  cat(sprintf('
+\\begin{figure}[H]
+\\centering
+\\begin{subfigure}{0.36\\textwidth}\\includegraphics[width=\\linewidth]{figuras/grises_%s_contaminada.png}\\caption{Contaminada}\\end{subfigure}\\hspace{1cm}
+\\begin{subfigure}{0.36\\textwidth}\\includegraphics[width=\\linewidth]{figuras/grises_%s_restaurada.png}\\caption{Restaurada (media posterior)}\\end{subfigure}\\\\[4pt]
+\\begin{subfigure}{0.42\\textwidth}\\includegraphics[width=\\linewidth]{figuras/grises_%s_de.png}\\caption{Desviación estándar posterior}\\end{subfigure}\\hspace{0.5cm}
+\\begin{subfigure}{0.42\\textwidth}\\includegraphics[width=\\linewidth]{figuras/grises_%s_error.png}\\caption{Error absoluto}\\end{subfigure}
+\\caption{Restauración de la imagen en escala de grises con $\\sigma_0=%s$.}
+\\label{fig:gris-%s}
+\\end{figure}
+', k, k, k, k, rotulo[e], k))
+}
+```
+
+```{r tab-gris-met}
+tgm <- gr_met |> mutate(nivel = numt(sigma0, 2),
+                        mse = paste(cie(mse_contaminada, 2), "$\\to$", cie(mse_restaurada, 2)),
+                        snr = paste(numt(snr_contaminada, 1), "$\\to$", numt(snr_restaurada, 1)),
+                        mb = paste(cie(mse_borde_contaminada, 2), "$\\to$", cie(mse_borde_restaurada, 2)),
+                        mi = paste(cie(mse_interior_contaminada, 2), "$\\to$", cie(mse_interior_restaurada, 2)),
+                        de = numt(de_post_media, 4), cob = pctl(cobertura_95)) |>
+  select(nivel, mse, snr, mb, mi, de, cob)
+kable(tgm, format = "latex", booktabs = TRUE, escape = FALSE, align = "rrrrrrr",
+      col.names = c("$\\sigma_0$", "MSE", "SNR (dB)", "MSE bordes", "MSE interior", "DE posterior media", "Cobertura IC 95 \\%"),
+      caption = "Calidad de la restauración en escala de grises (contaminada $\\to$ restaurada)") |> estilo()
+```
+
+La relación señal-ruido es $\text{SNR}=10\log_{10}\big(\sum_i x_i^{(0)2}/\sum_i(x_i^{(0)}-\hat x_i)^2\big)$, en decibeles. La restauración reduce el error en los tres niveles (cuadro \ref{tab:tab-gris-met}), pero la ganancia depende mucho del ruido: con $\sigma_0=0{,}05$ el MSE baja apenas un `r pct(1 - gr_met$mse_restaurada[1] / gr_met$mse_contaminada[1], 0)`, y con $\sigma_0=0{,}20$ baja un `r pct(1 - gr_met$mse_restaurada[3] / gr_met$mse_contaminada[3], 0)`. Con poco ruido casi no hay qué corregir, y suavizar también borra textura real. El error que queda se concentra en los bordes (figuras \ref{fig:gris-05}d a \ref{fig:gris-20}d): con $\sigma_0=0{,}20$ el MSE de los bordes es `r numt(gr_met$mse_borde_restaurada[3] / gr_met$mse_interior_restaurada[3], 1)` veces el del interior, porque el GMRF penaliza las diferencias entre vecinos de forma cuadrática y suaviza igual un borde que el ruido.
+
+La desviación posterior, en cambio, es casi constante en toda la imagen (figuras \ref{fig:gris-05}c a \ref{fig:gris-20}c); solo aumenta en el marco, donde los píxeles tienen menos vecinos. No es un problema de la estimación sino una propiedad del modelo: dados los parámetros, la covarianza posterior de la imagen es $(Q+I/\sigma^2)^{-1}$, que no depende de $\y$. La incertidumbre del GMRF depende del grafo y de los parámetros, no del contenido, así que no señala dónde están los bordes. Por eso la cobertura de los intervalos del 95 % es mala con poco ruido (`r pct(gr_met$cobertura_95[1])` con $\sigma_0=0{,}05$): el modelo es igual de confiado en un borde, donde el error es grande, que en el cielo. Con más ruido la desviación posterior crece y la cobertura llega a `r pct(gr_met$cobertura_95[3])`.
+
+### Intervalos de credibilidad para una selección de píxeles
+
+Se eligió una rejilla fija de nueve píxeles (filas y columnas 32, 64 y 96), definida sin mirar la imagen. La figura \ref{fig:gris-ic} muestra sus intervalos de credibilidad del 95 %.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/grises_ic_05.pdf}\caption{$\sigma_0=0{,}05$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/grises_ic_10.pdf}\caption{$\sigma_0=0{,}10$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/grises_ic_20.pdf}\caption{$\sigma_0=0{,}20$}\end{subfigure}
+\caption{Intervalos de credibilidad del 95 \% de nueve píxeles seleccionados (barra), media posterior (punto), valor original (cruz) y valor observado (círculo).}
+\label{fig:gris-ic}
+\end{figure}
+
+```{r tab-gris-ic}
+tgi <- gr_ic |> mutate(nivel = numt(sigma0, 2), pixel = paste0("(", fila, ", ", col, ")"),
+                       across(c(original, observado, media), \(z) numt(z, 3)), de = numt(de, 3),
+                       ic = paste0("$[", num(q025, 3), ";\\ ", num(q975, 3), "]$"), cubre = ifelse(cubre, "Sí", "No")) |>
+  select(nivel, pixel, original, observado, media, de, ic, cubre)
+kable(tgi, format = "latex", booktabs = TRUE, escape = FALSE, align = "llrrrrrc", longtable = FALSE,
+      col.names = c("$\\sigma_0$", "Píxel", "Original", "Observado", "Media", "DE", "IC 95 \\%", "Cubre"),
+      caption = "Intervalos de credibilidad del 95 \\% para nueve píxeles de la imagen en escala de grises") |>
+  estilo() |> collapse_rows(1, latex_hline = "major", valign = "middle")
+```
+
+La media posterior se aleja de la observación hacia el valor de sus vecinos. Cuando el ruido empujó un píxel lejos de su valor real, la media corrige buena parte de ese error; cuando el píxel está cerca de un cambio de intensidad, la corrección arrastra el valor hacia el de la región vecina y el intervalo puede no cubrir el valor original. La desviación posterior es la misma en los nueve píxeles, como se vio en los mapas.
+
+### Distribuciones posteriores de los parámetros
+
+```{r tab-gris-post}
+tgp <- gr_res |> filter(parametro != "loglik") |>
+  mutate(nivel = numt(sigma0, 2),
+         verdad = ifelse(parametro == "sigma2", numt(sigma2_0, 4), "-"),
+         parametro = c(mu = "$\\mu$", tau = "$\\tau$", lambda = "$\\lambda$", sigma2 = "$\\sigma^2$")[parametro],
+         media = formatC(media, format = "g", digits = 4, decimal.mark = ","), de = formatC(de, format = "g", digits = 3, decimal.mark = ","),
+         ic = paste0("$[", gsub(",", "{,}", formatC(q025, format = "g", digits = 4, decimal.mark = ",")), ";\\ ",
+                     gsub(",", "{,}", formatC(q975, format = "g", digits = 4, decimal.mark = ",")), "]$")) |>
+  select(nivel, parametro, verdad, media, de, ic)
+kable(tgp, format = "latex", booktabs = TRUE, escape = FALSE, align = "llrrrr",
+      col.names = c("$\\sigma_0$", "Parámetro", "Valor simulado", "Media", "Desv. estándar", "IC 95 \\%"),
+      caption = "Resumen posterior de los parámetros del GMRF en escala de grises") |> estilo() |>
+  collapse_rows(1, latex_hline = "major", valign = "middle")
+```
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/grises_traza_lambda_05.pdf}\caption{$\lambda$, $\sigma_0=0{,}05$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/grises_traza_lambda_10.pdf}\caption{$\lambda$, $\sigma_0=0{,}10$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/grises_traza_lambda_20.pdf}\caption{$\lambda$, $\sigma_0=0{,}20$}\end{subfigure}\\[4pt]
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/grises_traza_sigma2_05.pdf}\caption{$\sigma^2$, $\sigma_0=0{,}05$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/grises_traza_sigma2_10.pdf}\caption{$\sigma^2$, $\sigma_0=0{,}10$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/grises_traza_sigma2_20.pdf}\caption{$\sigma^2$, $\sigma_0=0{,}20$}\end{subfigure}\\[4pt]
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/grises_traza_tau_05.pdf}\caption{$\tau$, $\sigma_0=0{,}05$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/grises_traza_tau_10.pdf}\caption{$\tau$, $\sigma_0=0{,}10$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/grises_traza_tau_20.pdf}\caption{$\tau$, $\sigma_0=0{,}20$}\end{subfigure}
+\caption{Trazas de $\lambda$, $\sigma^2$ y $\tau$ por cadena. Las trazas de $\mu$ se comportan igual y se omiten.}
+\label{fig:gris-trazas}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.42\textwidth}\includegraphics[width=\linewidth]{figuras/grises_post_lambda.pdf}\caption{$\lambda$}\end{subfigure}\hspace{0.5cm}
+\begin{subfigure}{0.48\textwidth}\includegraphics[width=\linewidth]{figuras/grises_post_sigma2.pdf}\caption{$\sigma^2$; la línea discontinua es $\sigma_0^2$}\end{subfigure}\\[4pt]
+\begin{subfigure}{0.42\textwidth}\includegraphics[width=\linewidth]{figuras/grises_post_tau.pdf}\caption{$\tau$}\end{subfigure}\hspace{0.5cm}
+\begin{subfigure}{0.42\textwidth}\includegraphics[width=\linewidth]{figuras/grises_post_mu.pdf}\caption{$\mu$}\end{subfigure}
+\caption{Densidades posteriores de los parámetros del GMRF en escala de grises.}
+\label{fig:gris-post}
+\end{figure}
+
+**Ruido.** La posterior de $\sigma^2$ subestima la varianza simulada en los tres niveles (cuadro \ref{tab:tab-gris-post} y figura \ref{fig:gris-post}b): su media es `r numt(v(gr_res, 0.05, "sigma2") / 0.05^2 * 100, 0)` %, `r numt(v(gr_res, 0.10, "sigma2") / 0.10^2 * 100, 0)` % y `r numt(v(gr_res, 0.20, "sigma2") / 0.20^2 * 100, 0)` % de $\sigma_0^2$, y ningún intervalo contiene el valor verdadero. La razón es la misma que en la imagen binaria: el GMRF no describe bien los bordes ni la textura del pasto, así que deja parte del ruido en la imagen latente y la atribuye a la señal. El error relativo es mayor con poco ruido, cuando la textura real de la imagen pesa más frente al ruido.
+
+**Suavidad.** $\lambda$ es la precisión de las diferencias entre vecinos y baja al aumentar el ruido, de `r numt(v(gr_res, 0.05, "lambda"), 1)` a `r numt(v(gr_res, 0.20, "lambda"), 1)`. Parece contradictorio, porque con más ruido conviene suavizar más; pero lo que decide cuánto se suaviza no es $\lambda$ sola sino su relación con la precisión del ruido. En la condicional de $x_i$, el peso de los vecinos frente a la observación es $\lambda d_i\sigma^2$, y ese cociente sube de `r numt(4 * v(gr_res, 0.05, "lambda") * v(gr_res, 0.05, "sigma2"), 3)` a `r numt(4 * v(gr_res, 0.20, "lambda") * v(gr_res, 0.20, "sigma2"), 2)` (para un píxel interior): con más ruido, la restauración se apoya más en los vecinos. $\lambda$ baja porque la imagen latente, con más ruido, es menos suave.
+
+**Nivel de referencia.** $\tau$ es muy pequeño (media cercana a `r numt(v(gr_res, 0.10, "tau"), 4)`) y está mal determinado: su desviación posterior es del mismo orden que su media. En la base de vectores propios de $L$, la precisión de la previa en la dirección $k$ es $\tau+\lambda e_k$. $\tau$ solo pesa en la dirección del valor propio nulo, que corresponde al nivel medio de toda la imagen, y en unos pocos modos de variación muy lenta; en los demás domina $\lambda e_k$. Los datos informan sobre $\tau$ casi como si fuera una sola observación, y por eso su posterior es tan dispersa. Como consecuencia, $\mu$ también queda poco determinada: su desviación posterior, cercana a `r numt(v(gr_res, 0.10, "mu", "de"), 2)`, es grande frente a la escala $[0,1]$. Ninguno de los dos afecta la restauración, que depende de los vecinos; su papel es hacer propia la previa.
+
+### Influencia de $\lambda$
+
+Para ver el efecto de la suavidad se repitió la restauración con $\sigma_0=0{,}10$ fijando $\lambda$ en 0,1, 1 y 10 veces su media posterior (figura \ref{fig:gris-sens} y cuadro \ref{tab:tab-gris-sens}).
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.24\textwidth}\includegraphics[width=\linewidth]{figuras/grises_10_contaminada.png}\caption{Contaminada}\end{subfigure}\hfill
+\begin{subfigure}{0.24\textwidth}\includegraphics[width=\linewidth]{figuras/grises_sens_lambda_01.png}\caption{$\lambda=`r num(gr_sens$lambda[1], 1)`$}\end{subfigure}\hfill
+\begin{subfigure}{0.24\textwidth}\includegraphics[width=\linewidth]{figuras/grises_sens_lambda_1.png}\caption{$\lambda=`r num(gr_sens$lambda[2], 1)`$}\end{subfigure}\hfill
+\begin{subfigure}{0.24\textwidth}\includegraphics[width=\linewidth]{figuras/grises_sens_lambda_10.png}\caption{$\lambda=`r num(gr_sens$lambda[3], 0)`$}\end{subfigure}
+\caption{Restauración con $\lambda$ fijo ($\sigma_0=0{,}10$).}
+\label{fig:gris-sens}
+\end{figure}
+
+```{r tab-gris-sens}
+tgs <- gr_sens |> mutate(factor = numt(factor, 1), lambda = numt(lambda, 1),
+                         across(c(mse, mse_borde, mse_interior), \(z) cie(z, 2)), snr = numt(snr, 2),
+                         sigma2_media = cie(sigma2_media, 2)) |>
+  select(factor, lambda, mse, snr, mse_borde, mse_interior, sigma2_media)
+kable(tgs, format = "latex", booktabs = TRUE, escape = FALSE, align = "rrrrrrr",
+      col.names = c("Factor", "$\\lambda$ fijo", "MSE", "SNR (dB)", "MSE bordes", "MSE interior", "Media de $\\sigma^2$"),
+      caption = "Restauración con $\\lambda$ fijo en múltiplos de su media posterior ($\\sigma_0=0{,}10$)") |> estilo()
+```
+
+Con $\lambda$ diez veces menor la restauración casi no corrige nada (la SNR queda en `r numt(gr_sens$snr[1], 1)` dB, la de la imagen contaminada es `r numt(gr_met$snr_contaminada[2], 1)` dB) y $\sigma^2$ se va a valores muy pequeños: el modelo explica el ruido como señal. Con $\lambda$ diez veces mayor, el interior queda más limpio que con el valor estimado (MSE interior de `r cie(gr_sens$mse_interior[3], 2)` frente a `r cie(gr_sens$mse_interior[2], 2)`), pero los bordes se emborronan y su MSE se multiplica por `r numt(gr_sens$mse_borde[3] / gr_sens$mse_borde[2], 1)`. El valor estimado queda cerca del mejor equilibrio global. Como el GMRF aplica la misma suavidad en toda la imagen, no puede tener a la vez un interior muy limpio y bordes nítidos.
+
+### Efecto del nivel de ruido
+
+La SNR de la imagen contaminada cae `r numt(gr_met$snr_contaminada[1] - gr_met$snr_contaminada[3], 1)` dB al pasar de $\sigma_0=0{,}05$ a $0{,}20$; la de la restaurada cae solo `r numt(gr_met$snr_restaurada[1] - gr_met$snr_restaurada[3], 1)` dB. Visualmente, con ruido bajo la restauración apenas se distingue de la contaminada; con ruido medio limpia el cielo y el abrigo y conserva la silueta del fotógrafo y el trípode; con ruido alto las regiones grandes quedan limpias pero los detalles finos (el trípode, los edificios del fondo) se pierden y los bordes se emborronan. La incertidumbre crece con el ruido (la desviación posterior media pasa de `r numt(gr_met$de_post_media[1], 3)` a `r numt(gr_met$de_post_media[3], 3)`), pero de forma uniforme: el modelo no distingue entre las regiones fáciles y las difíciles.
+
+## Imagen RGB
+
+### Restauración e incertidumbre
+
+```{r rgb-figs, results="asis"}
+for (e in 1:3) {
+  k <- niveles[e]
+  cat(sprintf('
+\\begin{figure}[H]
+\\centering
+\\begin{subfigure}{0.36\\textwidth}\\includegraphics[width=\\linewidth]{figuras/rgb_%s_contaminada.png}\\caption{Contaminada}\\end{subfigure}\\hspace{1cm}
+\\begin{subfigure}{0.36\\textwidth}\\includegraphics[width=\\linewidth]{figuras/rgb_%s_restaurada.png}\\caption{Restaurada (media posterior)}\\end{subfigure}\\\\[4pt]
+\\begin{subfigure}{0.42\\textwidth}\\includegraphics[width=\\linewidth]{figuras/rgb_%s_de.png}\\caption{Desviación posterior (media cuadrática de los canales)}\\end{subfigure}\\hspace{0.5cm}
+\\begin{subfigure}{0.42\\textwidth}\\includegraphics[width=\\linewidth]{figuras/rgb_%s_error.png}\\caption{Error (media cuadrática de los canales)}\\end{subfigure}
+\\caption{Restauración de la imagen RGB con $\\sigma_0=%s$.}
+\\label{fig:rgb-%s}
+\\end{figure}
+', k, k, k, k, rotulo[e], k))
+}
+```
+
+```{r tab-rgb-met}
+trm <- rg_met |> select(sigma0, imagen, canal, mse, snr) |>
+  pivot_wider(names_from = imagen, values_from = c(mse, snr)) |>
+  mutate(sigma0 = numt(sigma0, 2), canal = c(total = "Total", R = "R", G = "G", B = "B")[canal],
+         mse = paste(cie(mse_contaminada, 2), "$\\to$", cie(mse_restaurada, 2)),
+         snr = paste(numt(snr_contaminada, 1), "$\\to$", numt(snr_restaurada, 1)),
+         red = pctl(1 - mse_restaurada / mse_contaminada, 0)) |>
+  select(sigma0, canal, mse, snr, red)
+kable(trm, format = "latex", booktabs = TRUE, escape = FALSE, align = "llrrr",
+      col.names = c("$\\sigma_0$", "Canal", "MSE", "SNR (dB)", "Reducción del MSE"),
+      caption = "Calidad de la restauración RGB, total y por canal (contaminada $\\to$ restaurada)") |> estilo() |>
+  collapse_rows(1, latex_hline = "major", valign = "middle")
+```
+
+La restauración reduce el MSE en todos los canales y niveles (cuadro \ref{tab:tab-rgb-met}), y la reducción crece con el ruido, de `r pct(1 - rg_rest$mse[1] / rg_cont$mse[1], 0)` con $\sigma_0=0{,}05$ a `r pct(1 - rg_rest$mse[3] / rg_cont$mse[3], 0)` con $\sigma_0=0{,}20$. Las imágenes en grises y en color son distintas, así que la comparación entre modelos es solo orientativa, pero el patrón es claro. Con poco ruido, la reducción del MSE es mayor en color que en grises (`r pct(1 - gr_met$mse_restaurada[1] / gr_met$mse_contaminada[1], 0)`): los tres canales están muy correlacionados y la matriz $\Omega$ permite que cada canal tome información de los otros dos en el mismo píxel. El canal verde, el más correlacionado con los otros dos (sección 5), es el que más mejora. Con ruido alto la situación se invierte (`r pct(1 - gr_met$mse_restaurada[3] / gr_met$mse_contaminada[3], 0)` en grises) y la imagen restaurada conserva un grano de color visible en las zonas claras (figura \ref{fig:rgb-20}b): el modelo suaviza el brillo, pero no del todo las fluctuaciones de tono.
+
+Igual que en grises, la desviación posterior es casi uniforme en toda la imagen, con un aumento en el marco, y no señala los bordes. La cobertura de los intervalos del 95 % es baja en los tres niveles: `r pct(rg_reg$cobertura_95[1])`, `r pct(rg_reg$cobertura_95[2])` y `r pct(rg_reg$cobertura_95[3])`.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_ic_R.pdf}\caption{Canal R}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_ic_G.pdf}\caption{Canal G}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_ic_B.pdf}\caption{Canal B}\end{subfigure}
+\caption{Intervalos de credibilidad del 95 \% de nueve píxeles seleccionados por canal ($\sigma_0=0{,}10$). Barra: intervalo; punto: media posterior; cruz: valor original; círculo: valor observado.}
+\label{fig:rgb-ic}
+\end{figure}
+
+La figura \ref{fig:rgb-ic} muestra los intervalos de la misma rejilla de nueve píxeles, por canal, con $\sigma_0=0{,}10$. Cubren el valor original en `r sum(rg_ic$cubre[abs(rg_ic$sigma0 - 0.10) < 1e-9])` de los 27 casos.
+
+### Matriz de covarianza del ruido
+
+```{r tab-rgb-sigma}
+ents <- c("Sigma_RR", "Sigma_GG", "Sigma_BB", "Sigma_RG", "Sigma_RB", "Sigma_GB")
+lab <- c("$\\Sigma_{RR}$", "$\\Sigma_{GG}$", "$\\Sigma_{BB}$", "$\\Sigma_{RG}$", "$\\Sigma_{RB}$", "$\\Sigma_{GB}$")
+tsg <- rg_res |> filter(parametro %in% ents) |>
+  mutate(orden = match(parametro, ents), ent = lab[orden], verdad = ifelse(orden <= 3, sigma0^2, 0)) |>
+  arrange(sigma0, orden) |>
+  mutate(nivel = numt(sigma0, 2), verdad = numt(verdad, 4), media = cie(media, 2), de = cie(de, 2),
+         ic = paste0("$[", gsub(",", "{,}", cie(q025, 2)), ";\\ ", gsub(",", "{,}", cie(q975, 2)), "]$"),
+         cubre = ifelse(as.numeric(gsub(",", ".", verdad)) >= q025 & as.numeric(gsub(",", ".", verdad)) <= q975, "Sí", "No")) |>
+  select(nivel, ent, verdad, media, de, ic, cubre)
+kable(tsg, format = "latex", booktabs = TRUE, escape = FALSE, align = "llrrrrc",
+      col.names = c("$\\sigma_0$", "Entrada", "Simulado", "Media", "Desv. estándar", "IC 95 \\%", "Contiene el simulado"),
+      caption = "Estimación posterior de la covarianza del ruido $\\Sigma$ frente a la usada en la simulación, $\\sigma_0^2I_3$") |>
+  estilo() |> collapse_rows(1, latex_hline = "major", valign = "middle")
+```
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_post_Sigma_RR.pdf}\caption{$\Sigma_{RR}$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_post_Sigma_GG.pdf}\caption{$\Sigma_{GG}$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_post_Sigma_BB.pdf}\caption{$\Sigma_{BB}$}\end{subfigure}
+\caption{Densidades posteriores de las varianzas del ruido por canal. La línea discontinua es el valor simulado $\sigma_0^2$.}
+\label{fig:rgb-post-sigma}
+\end{figure}
+
+El ruido simulado tiene la misma varianza en los tres canales y no está correlacionado. La posterior de $\Sigma$ (cuadro \ref{tab:tab-rgb-sigma} y figura \ref{fig:rgb-post-sigma}) se aleja de esa estructura en dos sentidos. Las varianzas quedan por debajo de $\sigma_0^2$, como en grises, y de forma desigual entre canales. Además aparecen covarianzas negativas claramente distintas de cero, sobre todo entre el verde y los otros dos canales. Ambas cosas son la huella de lo que el GMRF no logra representar: la textura y los bordes de la imagen quedan en el residuo $\y_i-\x_i$, y como los tres canales tienen bordes en los mismos sitios, ese residuo está correlacionado entre canales. Al ser un residuo de lo que la previa suavizó de más, su estructura no coincide con la del ruido real.
+
+### Suavidad espacial y dependencia entre canales
+
+```{r tab-rgb-post}
+trp <- rg_res |> filter(parametro %in% c("lambda", "Omega_RR", "Omega_GG", "Omega_BB", "Omega_RG", "Omega_RB", "Omega_GB", "mu_R", "mu_G", "mu_B")) |>
+  mutate(nivel = numt(sigma0, 2),
+         parametro = gsub("_([A-Z]+)$", "_{\\1}", parametro),
+         parametro = paste0("$", gsub("lambda", "\\\\lambda", gsub("Omega", "\\\\Omega", gsub("^mu", "\\\\mu", parametro))), "$"),
+         media = formatC(media, format = "g", digits = 4, decimal.mark = ","), de = formatC(de, format = "g", digits = 3, decimal.mark = ","),
+         ic = paste0("$[", gsub(",", "{,}", formatC(q025, format = "g", digits = 4, decimal.mark = ",")), ";\\ ",
+                     gsub(",", "{,}", formatC(q975, format = "g", digits = 4, decimal.mark = ",")), "]$")) |>
+  select(nivel, parametro, media, de, ic)
+kable(trp, format = "latex", booktabs = TRUE, escape = FALSE, align = "llrrr", longtable = FALSE,
+      col.names = c("$\\sigma_0$", "Parámetro", "Media", "Desv. estándar", "IC 95 \\%"),
+      caption = "Resumen posterior de $\\bmu$, $\\lambda$ y $\\Omega$ en el GMRF multivariado") |> estilo() |>
+  collapse_rows(1, latex_hline = "major", valign = "middle")
+```
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_traza_lambda_05.pdf}\caption{$\lambda$, $\sigma_0=0{,}05$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_traza_lambda_10.pdf}\caption{$\lambda$, $\sigma_0=0{,}10$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_traza_lambda_20.pdf}\caption{$\lambda$, $\sigma_0=0{,}20$}\end{subfigure}\\[4pt]
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_traza_Sigma_RR_05.pdf}\caption{$\Sigma_{RR}$, $\sigma_0=0{,}05$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_traza_Sigma_RR_10.pdf}\caption{$\Sigma_{RR}$, $\sigma_0=0{,}10$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_traza_Sigma_RR_20.pdf}\caption{$\Sigma_{RR}$, $\sigma_0=0{,}20$}\end{subfigure}\\[4pt]
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_traza_Omega_RG_05.pdf}\caption{$\Omega_{RG}$, $\sigma_0=0{,}05$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_traza_Omega_RG_10.pdf}\caption{$\Omega_{RG}$, $\sigma_0=0{,}10$}\end{subfigure}\hfill
+\begin{subfigure}{0.32\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_traza_Omega_RG_20.pdf}\caption{$\Omega_{RG}$, $\sigma_0=0{,}20$}\end{subfigure}
+\caption{Trazas de $\lambda$, $\Sigma_{RR}$ y $\Omega_{RG}$ por cadena.}
+\label{fig:rgb-trazas}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.42\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_post_lambda.pdf}\caption{$\lambda$}\end{subfigure}\hspace{0.5cm}
+\begin{subfigure}{0.42\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_post_Omega_RR.pdf}\caption{$\Omega_{RR}$}\end{subfigure}
+\caption{Densidades posteriores de $\lambda$ y $\Omega_{RR}$ para los tres niveles de ruido.}
+\label{fig:rgb-post}
+\end{figure}
+
+Como en grises, $\lambda$ baja al aumentar el ruido, de `r numt(v(rg_res, 0.05, "lambda"), 0)` a `r numt(v(rg_res, 0.20, "lambda"), 0)`. En este modelo, sin embargo, $\lambda$ no puede leerse sola: la precisión de las diferencias entre vecinos es $\lambda\Omega$, y la de cada píxel alrededor de $\bmu$ es $\Omega$. Con $\lambda$ en los cientos, el término espacial domina y $\Omega$ actúa sobre todo como escala de la suavidad y como dependencia entre canales. Sus entradas fuera de la diagonal son negativas para el par RG y GB y positiva para RB. En una matriz de precisión, una entrada negativa indica correlación parcial positiva: dado el tercer canal, el rojo y el verde, y el verde y el azul, tienden a moverse juntos entre píxeles vecinos, lo que concuerda con la correlación alta entre canales de la imagen original.
+
+### Influencia de $\lambda$ y $\Omega$
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.24\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_10_contaminada.png}\caption{Contaminada}\end{subfigure}\hfill
+\begin{subfigure}{0.24\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_sens_lambda_01.png}\caption{$\lambda=`r num(rg_sens$lambda[1], 0)`$}\end{subfigure}\hfill
+\begin{subfigure}{0.24\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_sens_lambda_1.png}\caption{$\lambda=`r num(rg_sens$lambda[2], 0)`$}\end{subfigure}\hfill
+\begin{subfigure}{0.24\textwidth}\includegraphics[width=\linewidth]{figuras/rgb_sens_lambda_10.png}\caption{$\lambda=`r num(rg_sens$lambda[3], 0)`$}\end{subfigure}
+\caption{Restauración RGB con $\lambda$ fijo y $\Omega$ estimada ($\sigma_0=0{,}10$).}
+\label{fig:rgb-sens}
+\end{figure}
+
+```{r tab-rgb-sens}
+trs <- rg_sens |> mutate(factor = numt(factor, 1), lambda = numt(lambda, 0),
+                         across(c(mse, mse_borde, mse_interior), \(z) cie(z, 3)), snr = numt(snr, 2))
+kable(trs, format = "latex", booktabs = TRUE, escape = FALSE, align = "rrrrrr",
+      col.names = c("Factor", "$\\lambda$ fijo", "MSE", "SNR (dB)", "MSE bordes", "MSE interior"),
+      caption = "Restauración RGB con $\\lambda$ fijo en múltiplos de su media posterior y $\\Omega$ estimada ($\\sigma_0=0{,}10$)") |> estilo()
+```
+
+A diferencia del modelo en grises, fijar $\lambda$ en 0,1 o 10 veces su valor casi no cambia la restauración: la SNR se mueve entre `r numt(min(rg_sens$snr), 2)` y `r numt(max(rg_sens$snr), 2)` dB (cuadro \ref{tab:tab-rgb-sens}). La razón es que $\Omega$ se sigue estimando y compensa el cambio: si $\lambda$ se multiplica por diez, la posterior de $\Omega$ se divide aproximadamente por diez, y el producto $\lambda\Omega$, que es lo que controla la suavidad, queda casi igual. Es la misma correlación que obligó a actualizar $\lambda$ con $\Omega$ integrada. En este modelo, la suavidad la determina el par $(\lambda,\Omega)$, no $\lambda$ sola.
+
+### Efecto del nivel de ruido
+
+Con ruido bajo, la imagen restaurada es casi indistinguible de la original: los colores se conservan y los bordes del traje y del casco siguen nítidos. Con ruido medio, las regiones grandes (el traje, el fondo gris, el casco) quedan limpias y los colores se recuperan bien, aunque los detalles pequeños, como la bandera y el parche del traje, pierden definición. Con ruido alto, el modelo recupera los colores dominantes de cada región, pero queda un grano cromático visible y los bordes se emborronan; los detalles finos del rostro y de la bandera se pierden. Como en las otras imágenes, la SNR de la restaurada cae menos que la de la contaminada (`r numt(rg_rest$snr[1] - rg_rest$snr[3], 1)` dB frente a `r numt(rg_cont$snr[1] - rg_cont$snr[3], 1)` dB entre el nivel bajo y el alto).
+
+# DISCUSIÓN
+
+**Calidad de la restauración.** Los tres modelos mejoran la imagen contaminada en todos los niveles de ruido, y la mejora crece con el ruido. Con la contaminación más baja hay poco que corregir: la imagen binaria ya tenía el `r pct(is_met$acierto_contaminada[1])` de los píxeles correctos y en grises el MSE baja apenas un `r pct(1 - gr_met$mse_restaurada[1] / gr_met$mse_contaminada[1], 0)`. Con la más alta, la ganancia es grande en las tres imágenes: `r numt(100 * (is_met$acierto_restaurada[3] - is_met$acierto_contaminada[3]), 1)` puntos porcentuales de aciertos en la binaria, `r numt(gr_met$snr_restaurada[3] - gr_met$snr_contaminada[3], 1)` dB de SNR en grises y `r numt(rg_rest$snr[3] - rg_cont$snr[3], 1)` dB en color. La restauración binaria es la más completa: con $\rho_0=0{,}10$ deja solo el `r pct(1 - is_met$acierto_restaurada[2], 1)` de píxeles mal recuperados. Las restauraciones gaussianas limpian bien las regiones grandes, pero pierden detalle.
+
+**Papel de la dependencia espacial.** La dependencia espacial es lo que hace posible la restauración: sin ella ($\beta=0$, o $\lambda$ muy pequeño), la mejor estimación de cada píxel es su propia observación. En las regiones homogéneas la previa funciona como se espera, porque allí la suposición de que un píxel se parece a sus vecinos es cierta: el interior de la silueta queda prácticamente perfecto y el cielo y el traje quedan limpios. En los bordes esa suposición es falsa, y los tres modelos lo pagan. El modelo de Ising empuja los píxeles del contorno hacia la mayoría de sus vecinos y redondea las esquinas. Los modelos gaussianos penalizan las diferencias entre vecinos de forma cuadrática, así que tratan un salto real de intensidad igual que el ruido y lo suavizan: los bordes se emborronan y su MSE es varias veces el del interior. Los detalles finos, como las patas del caballo, el trípode o la bandera, son los primeros en perderse cuando aumenta el ruido, porque son estructuras de pocos píxeles de ancho que la previa no distingue del ruido. En color, la dependencia entre canales que introduce $\Omega$ ayuda con poco ruido, porque un canal informa sobre los otros dos; con ruido alto, queda un grano de color que la suavidad espacial no elimina del todo. Los análisis de sensibilidad muestran que la suavidad estimada cae cerca del mejor equilibrio entre limpiar el interior y conservar los bordes, pero ese equilibrio es global: una sola $\beta$ o un solo $\lambda$ no pueden suavizar mucho en las regiones planas y poco en los bordes al mismo tiempo.
+
+**Píxeles con mayor incertidumbre.** En el modelo de Ising, la incertidumbre posterior se concentra en el contorno de la silueta y en las partes delgadas: su varianza posterior media es entre `r numt(min(is_met$incertidumbre_borde / is_met$incertidumbre_interior), 1)` y `r numt(max(is_met$incertidumbre_borde / is_met$incertidumbre_interior), 1)` veces la del interior, y los píxeles mal recuperados caen justamente en esas zonas. Es una incertidumbre informativa, que señala dónde la restauración es dudosa. En los modelos gaussianos ocurre lo contrario: la covarianza posterior de la imagen, dados los parámetros, es $(Q+I/\sigma^2)^{-1}$ en grises (y su análogo con $\Sigma^{-1}$ en color), que no depende de los datos. La desviación posterior es casi constante y solo aumenta en el marco de la imagen, donde los píxeles tienen menos vecinos. El modelo es igual de confiado en un borde que en una región plana, y por eso sus intervalos cubren menos de lo nominal donde más se equivoca: la cobertura global es `r pct(gr_met$cobertura_95[1])` en grises y `r pct(rg_reg$cobertura_95[1])` en color con el ruido más bajo.
+
+**Estimación del ruido.** Los tres modelos subestiman el ruido: $\rho$ queda por debajo de $\rho_0$, $\sigma^2$ por debajo de $\sigma_0^2$, y $\Sigma$ además muestra correlaciones entre canales que el ruido simulado no tiene. Las validaciones con datos simulados desde cada modelo recuperan los parámetros verdaderos, así que no es un error de implementación sino de especificación: las imágenes reales tienen bordes y texturas que las previas no representan, y el modelo explica parte del ruido como estructura de la imagen. Los intervalos posteriores, muy estrechos, describen la incertidumbre dado el modelo, no ese sesgo.
+
+**Comparación entre modelos.** El modelo de Ising es el que mejor se ajusta a su imagen: una silueta con dos regiones homogéneas es exactamente el tipo de imagen que su previa favorece, y su incertidumbre es la más útil. Los modelos gaussianos son más fáciles de estimar (todas las condicionales de los píxeles son normales y el determinante es calculable), pero su previa cuadrática es una mala descripción de imágenes con bordes, y su incertidumbre no responde al contenido. El modelo trivariado aprovecha la correlación entre canales, y con poco ruido logra una reducción relativa del error mayor que la del modelo en grises, a cambio de una identificación débil entre $\lambda$ y $\Omega$; con ruido alto esa ventaja no se mantiene.
+
+**Algoritmos MCMC.** El muestreador de Gibbs por colores resultó muy eficiente para los píxeles: con tres cadenas, todos alcanzaron tamaños efectivos de muestra de miles, y las cadenas convergieron desde inicios muy distintos. Las dificultades estuvieron en los parámetros globales. En el modelo de Ising, cada actualización de $\beta$ exige simular una imagen auxiliar con `r cfg_is$K` barridos de Gibbs, lo que multiplica el costo por iteración y produce cadenas de $\beta$ más autocorrelacionadas; además, el algoritmo es una aproximación cuya calidad depende de $K$. En el modelo RGB, la correlación posterior entre $\lambda$ y $\Omega$ obligó a actualizarlos en bloque. El costo computacional fue el principal límite práctico: en las corridas de este trabajo, cada escenario (tres cadenas) tomó alrededor de `r numt(mean(is_met$minutos), 0)` minutos en el modelo de Ising, `r numt(mean(gr_met$minutos), 0)` en el de grises y `r numt(mean(rg_reg$minutos), 0)` en el RGB, para imágenes de solo $128\times128$ píxeles. El costo por barrido crece linealmente con el número de píxeles, porque cada condicional depende solo de cuatro vecinos y las matrices son dispersas, pero la mezcla de los parámetros globales empeora con la resolución: en el modelo de Ising el número de barridos auxiliares necesarios crece cerca del valor crítico, y en los GMRF la factorización de Cholesky crece más que linealmente. Para imágenes grandes serían preferibles alternativas como la aproximación de Laplace anidada (INLA) para los GMRF o la simulación exacta por acoplamiento para el modelo de Ising.
+
+# CONCLUSIONES Y LIMITACIONES
+
+Este caso de estudio mostró que incorporar dependencia espacial mediante una previa de Markov permite restaurar imágenes contaminadas y que la ganancia es mayor cuanto mayor es el ruido. Con tres cadenas por escenario, los muestreadores convergieron ($\hat R\le`r num(max(rhat_max), 3)`$, tamaños efectivos de al menos `r numt(min(ess_min_par), 0)` en los parámetros globales), las tasas de aceptación de Metropolis-Hastings quedaron entre `r pct(min(acc), 0)` y `r pct(max(acc), 0)` y la validación con datos simulados recuperó todos los parámetros verdaderos.
+
+La respuesta a la pregunta central tiene dos partes. Sobre cuánto mejora la restauración: la dependencia espacial elimina casi todo el ruido de las regiones homogéneas en los tres modelos, pero no recupera los bordes ni los detalles finos, que se deterioran al aumentar el ruido; la suavidad estimada por el modelo cae cerca del mejor equilibrio entre ambos aspectos, lo que evita elegirla a mano. Sobre qué aporta la posterior: en el modelo de Ising, el mapa de probabilidades identifica los píxeles dudosos, que son justamente los del contorno y las partes delgadas, y esa banda de incertidumbre se ensancha con el ruido; en los modelos gaussianos, la incertidumbre crece con el ruido pero de forma uniforme, porque no depende de los datos, y no distingue las regiones fáciles de las difíciles. En los tres modelos, la posterior subestima el ruido.
+
+Entre las limitaciones están: (i) las previas suponen una suavidad homogénea en toda la imagen, que no se ajusta a imágenes con bordes; previas con penalización no cuadrática, como la variación total, o con parámetros de suavidad locales, los conservarían mejor; (ii) el algoritmo de intercambio con un número finito de barridos es una aproximación, y su sesgo no se cuantificó; (iii) la identificación débil entre $\lambda$ y $\Omega$ en el modelo trivariado dificulta interpretar cada uno por separado; (iv) se usó una sola realización del ruido por escenario, así que las métricas no incluyen la variabilidad entre realizaciones; y (v) el costo computacional limita la aplicación directa a imágenes de mayor resolución.
+
+# REFERENCIAS {-}
+
+\setlength{\parindent}{-0.5cm}
+\setlength{\leftskip}{0.5cm}
+\setlength{\parskip}{4pt}
+
+Besag, J. (1974). Spatial interaction and the statistical analysis of lattice systems. *Journal of the Royal Statistical Society: Series B*, 36(2), 192-236.
+
+Besag, J. (1975). Statistical analysis of non-lattice data. *Journal of the Royal Statistical Society: Series D*, 24(3), 179-195.
+
+Besag, J. (1986). On the statistical analysis of dirty pictures. *Journal of the Royal Statistical Society: Series B*, 48(3), 259-302.
+
+Besag, J., York, J. y Mollié, A. (1991). Bayesian image restoration, with two applications in spatial statistics. *Annals of the Institute of Statistical Mathematics*, 43(1), 1-20.
+
+Caimo, A. y Friel, N. (2011). Bayesian inference for exponential random graph models. *Social Networks*, 33(1), 41-55.
+
+Gelfand, A. E. y Smith, A. F. M. (1990). Sampling-based approaches to calculating marginal densities. *Journal of the American Statistical Association*, 85(410), 398-409.
+
+Gelfand, A. E. y Vounatsou, P. (2003). Proper multivariate conditional autoregressive models for spatial data analysis. *Biostatistics*, 4(1), 11-25.
+
+Gelman, A., Carlin, J. B., Stern, H. S., Dunson, D. B., Vehtari, A. y Rubin, D. B. (2013). *Bayesian Data Analysis* (3.ª ed.). Chapman & Hall/CRC.
+
+Gelman, A. y Rubin, D. B. (1992). Inference from iterative simulation using multiple sequences. *Statistical Science*, 7(4), 457-472.
+
+Geman, S. y Geman, D. (1984). Stochastic relaxation, Gibbs distributions, and the Bayesian restoration of images. *IEEE Transactions on Pattern Analysis and Machine Intelligence*, 6(6), 721-741.
+
+Greig, D. M., Porteous, B. T. y Seheult, A. H. (1989). Exact maximum a posteriori estimation for binary images. *Journal of the Royal Statistical Society: Series B*, 51(2), 271-279.
+
+Mardia, K. V. (1988). Multi-dimensional multivariate Gaussian Markov random fields with application to image processing. *Journal of Multivariate Analysis*, 24(2), 265-284.
+
+Møller, J., Pettitt, A. N., Reeves, R. y Berthelsen, K. K. (2006). An efficient Markov chain Monte Carlo method for distributions with intractable normalising constants. *Biometrika*, 93(2), 451-458.
+
+Murray, I., Ghahramani, Z. y MacKay, D. J. C. (2006). MCMC for doubly-intractable distributions. En *Proceedings of the 22nd Conference on Uncertainty in Artificial Intelligence* (pp. 359-366).
+
+Roberts, G. O., Gelman, A. y Gilks, W. R. (1997). Weak convergence and optimal scaling of random walk Metropolis algorithms. *The Annals of Applied Probability*, 7(1), 110-120.
+
+Rue, H. y Held, L. (2005). *Gaussian Markov Random Fields: Theory and Applications*. Chapman & Hall/CRC.
+
+Spiegelhalter, D. J., Best, N. G., Carlin, B. P. y van der Linde, A. (2002). Bayesian measures of model complexity and fit. *Journal of the Royal Statistical Society: Series B*, 64(4), 583-639.
+
+van der Walt, S., Schönberger, J. L., Nunez-Iglesias, J., Boulogne, F., Warner, J. D., Yager, N., Gouillart, E., Yu, T. y the scikit-image contributors (2014). scikit-image: image processing in Python. *PeerJ*, 2, e453.
+
+Watanabe, S. (2010). Asymptotic equivalence of Bayes cross validation and widely applicable information criterion in singular learning theory. *Journal of Machine Learning Research*, 11, 3571-3594.
+
+\setlength{\parindent}{0pt}
+\setlength{\leftskip}{0pt}
+
+\newpage
+\appendix
+
+```{=latex}
+\input{informe/apendices.tex}
+```

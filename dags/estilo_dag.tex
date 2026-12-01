@@ -1,0 +1,15 @@
+\usetikzlibrary{arrows.meta,positioning,calc}
+\renewcommand{\familydefault}{\sfdefault}
+\tikzset{
+  hip/.style={rectangle,draw=black!70,fill=black!15,minimum width=8.5mm,minimum height=6.5mm,inner sep=1pt,font=\footnotesize,line width=0.4pt},
+  par/.style={circle,draw=black!70,fill=white,minimum size=10mm,inner sep=0.5pt,font=\small,line width=0.4pt},
+  obs/.style={par,fill=black!50},
+  fl/.style={-{Stealth[length=1.8mm,width=1.3mm]},black!80,line width=0.35pt},
+  vec/.style={black!80,line width=0.35pt}
+}
+% par de hiperparametros pegados sobre un parametro: \hippar{nodo}{etq1}{etq2}
+\newcommand{\hippar}[3]{%
+  \node[hip,anchor=east] (#1a) at ($(#1)+(-0.6mm,17mm)$) {#2};
+  \node[hip,anchor=west] (#1b) at ($(#1)+(0.6mm,17mm)$) {#3};
+  \draw[fl] (#1a.south) -- (#1.north west);
+  \draw[fl] (#1b.south) -- (#1.north east);}

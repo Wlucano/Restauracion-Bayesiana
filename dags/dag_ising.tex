@@ -1,0 +1,19 @@
+\documentclass[tikz,border=4pt]{standalone}
+\usepackage{amsmath,amssymb}
+\input{estilo_dag.tex}
+\begin{document}
+\begin{tikzpicture}
+  \node[par] (beta) at (0,0) {$\beta$};
+  \node[par] (rho) at (4.2,0) {$\rho$};
+  \hippar{beta}{$a_\beta$}{$b_\beta$}
+  \hippar{rho}{$a_\rho$}{$b_\rho$}
+  \node[par] (xi) at (0.9,-2.3) {$x_i$};
+  \node[par] (xn) at (-1.4,-2.3) {$x_{N_i}$};
+  \node[obs] (yi) at (2.4,-4.4) {$y_i$};
+  \draw[fl] (beta) -- (xi);
+  \draw[fl] (beta) -- (xn);
+  \draw[vec] (xn) -- (xi);
+  \draw[fl] (xi) -- (yi);
+  \draw[fl] (rho) -- (yi);
+\end{tikzpicture}
+\end{document}

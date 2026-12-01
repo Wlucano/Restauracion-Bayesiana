@@ -1,0 +1,22 @@
+\documentclass[tikz,border=4pt]{standalone}
+\usepackage{amsmath,amssymb}
+\input{estilo_dag.tex}
+\begin{document}
+\begin{tikzpicture}
+  \node[par] (mu) at (0,0) {$\mu$};
+  \node[par] (tau) at (2.6,0) {$\tau$};
+  \node[par] (lam) at (5.2,0) {$\lambda$};
+  \node[par] (sig) at (8.4,0) {$\sigma^2$};
+  \hippar{mu}{$m_\mu$}{$s^2_\mu$}
+  \hippar{tau}{$a_\tau$}{$b_\tau$}
+  \hippar{lam}{$a_\lambda$}{$b_\lambda$}
+  \hippar{sig}{$a_\sigma$}{$b_\sigma$}
+  \node[par] (xi) at (4.2,-2.6) {$x_i$};
+  \node[par] (xn) at (1.6,-2.6) {$x_{N_i}$};
+  \node[obs] (yi) at (5.8,-4.7) {$y_i$};
+  \foreach \p in {mu,tau,lam} { \draw[fl] (\p) -- (xi); \draw[fl] (\p) -- (xn); }
+  \draw[vec] (xn) -- (xi);
+  \draw[fl] (xi) -- (yi);
+  \draw[fl] (sig) -- (yi);
+\end{tikzpicture}
+\end{document}

@@ -1,0 +1,19 @@
+# R
+.Rhistory
+.RData
+.Rproj.user/
+
+# Compilacion del informe (LaTeX / knitr)
+*.log
+*.aux
+*.out
+*.toc
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+*_files/
+*_cache/
+
+# Copias comprimidas y salidas viejas
+*.rar
+ejemplo_salida/

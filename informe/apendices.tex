@@ -1,0 +1,276 @@
+\section{Notaci\'on y lemas auxiliares}
+
+$P=MN$ p\'ixeles; $N_i$ vecinos del p\'ixel $i$, $d_i=|N_i|$; $i\sim j$ recorre cada arista una sola vez; $L=D-A$.
+Se usan dos hechos de $L$ en todo el documento:
+\begin{align}
+\x^{\top}L\,\x &= \sum_i d_i x_i^2-\sum_i\sum_{j\in N_i}x_ix_j
+ = \sum_{i\sim j}\left(x_i^2+x_j^2-2x_ix_j\right)=\sum_{i\sim j}(x_i-x_j)^2, \label{eq:xLx}\\
+L\,\uno_P &= (D-A)\uno_P = (d_1-d_1,\dots,d_P-d_P)^{\top}=\bm{0}. \label{eq:L1}
+\end{align}
+En \eqref{eq:xLx} cada arista $i\sim j$ aporta $x_i^2$ al grado de $i$, $x_j^2$ al grado de $j$ y $2x_ix_j$ a la suma doble.
+
+Parametrizaciones (densidades salvo constantes):
+\begin{align*}
+G(a,b)&:\ \theta^{a-1}e^{-b\theta}, & IG(a,b)&:\ \theta^{-a-1}e^{-b/\theta},\\
+W_3(\nu,S)&:\ |\Omega|^{(\nu-4)/2}\exp\{-\tfrac12\tr(S^{-1}\Omega)\}\ \ (\text{media }\nu S), &
+IW_3(\nu,S)&:\ |\Sigma|^{-(\nu+4)/2}\exp\{-\tfrac12\tr(S\,\Sigma^{-1})\}.
+\end{align*}
+
+\section{Modelo 1: Ising}
+
+\subsection{Posterior conjunta}
+
+Sea $m(\x)=\sum_i \mathbf{1}\{y_i\neq x_i\}$ el n\'umero de p\'ixeles que difieren y $S(\x)=\sum_{i\sim j}x_ix_j$. Como los cambios son independientes,
+\[
+p(\y\mid\x,\rho)=\prod_{i=1}^P \rho^{\mathbf{1}\{y_i\neq x_i\}}(1-\rho)^{\mathbf{1}\{y_i=x_i\}}=\rho^{m(\x)}(1-\rho)^{P-m(\x)} .
+\]
+Por el teorema de Bayes y la independencia previa de $\beta$ y $\rho$,
+\begin{align*}
+p(\x,\beta,\rho\mid\y) &\propto p(\y\mid\x,\rho)\,p(\x\mid\beta)\,p(\beta)\,p(\rho)\\
+&\propto \rho^{m(\x)}(1-\rho)^{P-m(\x)}\;\frac{1}{Z(\beta)}\exp\{\beta S(\x)\}\;\beta^{a_\beta-1}e^{-b_\beta\beta}\;\rho^{a_\rho-1}(1-\rho)^{b_\rho-1}\,\mathbf{1}\{0<\rho<\tfrac12\}.
+\end{align*}
+
+\subsection{Condicional completa de \texorpdfstring{$X_i$}{X_i}}
+
+De la conjunta se conservan solo los factores que contienen $x_i$. En $S(\x)$, $x_i$ aparece en las aristas que lo unen con sus vecinos, as\'i que $S(\x)=x_i\sum_{j\in N_i}x_j+(\text{t\'erminos sin }x_i)$; en la verosimilitud aparece solo el factor del p\'ixel $i$; y $Z(\beta)$ no depende de $x_i$:
+\[
+p(x_i\mid\resto)\propto \exp\Big\{\beta x_i\sum_{j\in N_i}x_j\Big\}\,\rho^{\mathbf{1}\{y_i\neq x_i\}}(1-\rho)^{\mathbf{1}\{y_i=x_i\}} .
+\]
+Como $x_i,y_i\in\{-1,+1\}$, se tiene $\mathbf{1}\{y_i=x_i\}=(1+x_iy_i)/2$ y $\mathbf{1}\{y_i\neq x_i\}=(1-x_iy_i)/2$, luego
+\[
+\rho^{(1-x_iy_i)/2}(1-\rho)^{(1+x_iy_i)/2}=\sqrt{\rho(1-\rho)}\,\Big(\frac{1-\rho}{\rho}\Big)^{x_iy_i/2}
+\propto \exp\Big\{x_i\,\frac{y_i}{2}\log\frac{1-\rho}{\rho}\Big\}.
+\]
+Juntando ambos factores,
+\[
+p(x_i\mid\resto)\propto \exp\Big\{x_i\Big(\beta\sum_{j\in N_i}x_j+\frac{y_i}{2}\log\frac{1-\rho}{\rho}\Big)\Big\},\qquad x_i\in\{-1,+1\}.
+\]
+Normalizando sobre los dos valores posibles (dividiendo numerador y denominador por el t\'ermino de $x_i=+1$),
+\[
+\Pr(X_i=+1\mid\resto)=\frac{1}{1+\exp\Big\{-2\beta\sum_{j\in N_i}x_j-y_i\log\dfrac{1-\rho}{\rho}\Big\}} ,
+\]
+una Bernoulli sobre $\{-1,+1\}$ (distribuci\'on conocida).
+
+\textbf{Por qu\'e solo depende de los vecinos y de $y_i$.} En la conjunta, $x_i$ aparece \'unicamente en los productos $x_ix_j$ con $j\in N_i$ (previa de Ising) y en el factor de $y_i$ (el ruido es independiente entre p\'ixeles). Todo lo dem\'as se cancela al normalizar: es la propiedad de Markov del campo. Como $\rho<1/2$, $\log\frac{1-\rho}{\rho}>0$ y la observaci\'on empuja a $x_i$ hacia $y_i$, mientras que $\beta>0$ lo empuja hacia la mayor\'ia de sus vecinos. Adem\'as, la rejilla de 4 vecinos es bipartita (tablero de ajedrez): dados los p\'ixeles de un color, los del otro son condicionalmente independientes y pueden actualizarse todos a la vez.
+
+\subsection{Condicional completa de \texorpdfstring{$\rho$}{rho}}
+
+Factores de la conjunta con $\rho$:
+\begin{align*}
+p(\rho\mid\resto)&\propto \rho^{m(\x)}(1-\rho)^{P-m(\x)}\,\rho^{a_\rho-1}(1-\rho)^{b_\rho-1}\,\mathbf{1}\{0<\rho<\tfrac12\}\\
+&=\rho^{a_\rho+m(\x)-1}(1-\rho)^{b_\rho+P-m(\x)-1}\,\mathbf{1}\{0<\rho<\tfrac12\},
+\end{align*}
+es decir, $\rho\mid\resto\sim \text{Beta}\big(a_\rho+m(\x),\,b_\rho+P-m(\x)\big)$ truncada en $(0,1/2)$. Se muestrea por inversi\'on: $u\sim U(0,1)$ y $\rho=F^{-1}\{u\,F(1/2)\}$, con $F$ la funci\'on de distribuci\'on de esa Beta.
+
+\subsection{Condicional completa de \texorpdfstring{$\beta$}{beta} y el problema de \texorpdfstring{$Z(\beta)$}{Z(beta)}}
+
+Factores con $\beta$:
+\[
+p(\beta\mid\resto)\propto \frac{\exp\{\beta S(\x)\}}{Z(\beta)}\,\beta^{a_\beta-1}e^{-b_\beta\beta},\qquad
+Z(\beta)=\sum_{\x'\in\{-1,+1\}^P}\exp\{\beta S(\x')\}.
+\]
+No es una distribuci\'on conocida. $Z(\beta)$ es una suma sobre $2^{P}=2^{16384}$ configuraciones y no puede omitirse porque depende de $\beta$: sin ella el factor $\exp\{\beta S(\x)\}$ crecer\'ia sin l\'imite con $\beta$ (siempre que $S(\x)>0$). Un Metropolis--Hastings ordinario necesitar\'ia el cociente $Z(\beta)/Z(\beta^*)$ en cada iteraci\'on, que es intratable: la posterior es \emph{doblemente intratable}.
+
+\subsection{Algoritmo de intercambio}
+
+Se ampl\'ia el estado con una imagen auxiliar $\x^*\sim p(\cdot\mid\beta^*)$ y se propone intercambiar los par\'ametros: $(\beta,\x)\,,(\beta^*,\x^*)\to(\beta^*,\x)\,,(\beta,\x^*)$. Con propuesta sim\'etrica $q(\beta^*\mid\beta)=q(\beta\mid\beta^*)$, el cociente de Metropolis--Hastings es
+\begin{align*}
+r&=\frac{p(\beta^*)\,p(\x\mid\beta^*)\,p(\x^*\mid\beta)}{p(\beta)\,p(\x\mid\beta)\,p(\x^*\mid\beta^*)}
+=\frac{p(\beta^*)}{p(\beta)}\cdot
+\frac{\dfrac{e^{\beta^*S(\x)}}{Z(\beta^*)}\cdot\dfrac{e^{\beta S(\x^*)}}{Z(\beta)}}{\dfrac{e^{\beta S(\x)}}{Z(\beta)}\cdot\dfrac{e^{\beta^* S(\x^*)}}{Z(\beta^*)}}\\[4pt]
+&=\frac{p(\beta^*)}{p(\beta)}\exp\{\beta^*S(\x)+\beta S(\x^*)-\beta S(\x)-\beta^*S(\x^*)\}
+=\frac{p(\beta^*)}{p(\beta)}\exp\big[(\beta^*-\beta)\{S(\x)-S(\x^*)\}\big].
+\end{align*}
+Numerador y denominador contienen ambos el producto $Z(\beta)Z(\beta^*)$, que se cancela: por eso $\alpha=\min\{1,r\}$ no requiere $Z(\beta)$. La verosimilitud $p(\y\mid\x,\rho)$ tampoco aparece porque no depende de $\beta$. Intuitivamente, se acepta un $\beta^*$ mayor cuando la imagen actual es m\'as concordante que una imagen t\'ipica generada con $\beta^*$, esto es, $S(\x)>S(\x^*)$.
+
+\textbf{Por qu\'e es una aproximaci\'on.} La cancelaci\'on es exacta solo si $\x^*$ es una muestra exacta de $p(\cdot\mid\beta^*)$. Con $K$ barridos de Gibbs, $\x^*$ proviene de la distribuci\'on de la cadena tras $K$ pasos, que no es $p(\cdot\mid\beta^*)$; el cociente verdadero incluir\'ia esa densidad (desconocida) y no la de Ising. La cadena de $\beta$ converge entonces a una aproximaci\'on de la posterior, cuyo sesgo disminuye al crecer $K$. El sesgo es mayor cerca y por encima del valor cr\'itico $\beta_c=\tfrac12\log(1+\sqrt2)\approx0.44$, donde el Gibbs local mezcla lentamente.
+
+\section{Modelo 2: GMRF en escala de grises}
+
+\subsection{Forma cuadr\'atica de la previa}
+
+Por \eqref{eq:xLx} y \eqref{eq:L1}, con $Q=\tau I+\lambda L$,
+\begin{align*}
+(\x-\mu\uno)^{\top}Q(\x-\mu\uno)&=\tau(\x-\mu\uno)^{\top}(\x-\mu\uno)+\lambda(\x-\mu\uno)^{\top}L(\x-\mu\uno)\\
+&=\tau\sum_{i}(x_i-\mu)^2+\lambda\,\x^{\top}L\x
+=\tau\sum_{i}(x_i-\mu)^2+\lambda\sum_{i\sim j}(x_i-x_j)^2 ,
+\end{align*}
+donde $(\x-\mu\uno)^{\top}L(\x-\mu\uno)=\x^{\top}L\x$ porque $L\uno=\bm 0$. Luego la previa del enunciado es $\x\mid\mu,\tau,\lambda\sim N_P(\mu\uno,Q^{-1})$ y $|Q|^{1/2}$ es su constante de normalizaci\'on.
+
+\subsection{Posterior conjunta}
+\begin{align*}
+p(\x,\mu,\tau,\lambda,\sigma^2\mid\y)\propto\;&
+(\sigma^2)^{-P/2}\exp\Big\{-\frac{1}{2\sigma^2}\sum_i(y_i-x_i)^2\Big\}\\
+&\times|\tau I+\lambda L|^{1/2}\exp\Big\{-\frac{\tau}{2}\sum_i(x_i-\mu)^2-\frac{\lambda}{2}\sum_{i\sim j}(x_i-x_j)^2\Big\}\\
+&\times(\sigma^2)^{-a_\sigma-1}e^{-b_\sigma/\sigma^2}
+\times\exp\Big\{-\frac{(\mu-m_\mu)^2}{2s_\mu^2}\Big\}
+\times\tau^{a_\tau-1}e^{-b_\tau\tau}\times\lambda^{a_\lambda-1}e^{-b_\lambda\lambda}.
+\end{align*}
+
+\subsection{Condicional completa de \texorpdfstring{$X_i$}{X_i}}
+
+T\'erminos del exponente con $x_i$ (en la suma sobre aristas, $x_i$ aparece en las $d_i$ aristas con sus vecinos):
+\begin{align*}
+\log p(x_i\mid\resto)&=-\frac{1}{2\sigma^2}(y_i-x_i)^2-\frac{\tau}{2}(x_i-\mu)^2-\frac{\lambda}{2}\sum_{j\in N_i}(x_i-x_j)^2+c\\
+&=-\frac12\Big[\Big(\frac1{\sigma^2}+\tau+\lambda d_i\Big)x_i^2-2x_i\Big(\frac{y_i}{\sigma^2}+\tau\mu+\lambda\sum_{j\in N_i}x_j\Big)\Big]+c',
+\end{align*}
+tras expandir los cuadrados y agrupar en $x_i^2$ y $x_i$. Es el n\'ucleo de una normal con precisi\'on igual al coeficiente de $x_i^2$ y media igual al coeficiente lineal dividido por la precisi\'on:
+\[
+X_i\mid\resto\sim N\!\left(\frac{y_i/\sigma^2+\tau\mu+\lambda\sum_{j\in N_i}x_j}{1/\sigma^2+\tau+\lambda d_i}\,,\;\frac{1}{1/\sigma^2+\tau+\lambda d_i}\right).
+\]
+La media es un promedio ponderado de la observaci\'on $y_i$ (peso $1/\sigma^2$), la intensidad de referencia $\mu$ (peso $\tau$) y el promedio de los vecinos (peso $\lambda d_i$): depende de $y_i$, de los estados vecinos y de $(\mu,\tau,\lambda,\sigma^2)$, como se quer\'ia verificar.
+
+\subsection{Condicional completa de \texorpdfstring{$\sigma^2$}{sigma2}}
+\begin{align*}
+p(\sigma^2\mid\resto)&\propto(\sigma^2)^{-P/2}\exp\Big\{-\frac{1}{2\sigma^2}\sum_i(y_i-x_i)^2\Big\}(\sigma^2)^{-a_\sigma-1}e^{-b_\sigma/\sigma^2}\\
+&=(\sigma^2)^{-(a_\sigma+P/2)-1}\exp\Big\{-\frac{1}{\sigma^2}\Big(b_\sigma+\frac12\sum_i(y_i-x_i)^2\Big)\Big\},
+\end{align*}
+es decir, $\sigma^2\mid\resto\sim IG\big(a_\sigma+\tfrac P2,\;b_\sigma+\tfrac12\sum_i(y_i-x_i)^2\big)$.
+
+\subsection{Condicional completa de \texorpdfstring{$\mu$}{mu}}
+
+$|Q|$ no depende de $\mu$. Usando $\sum_i(x_i-\mu)^2=P\mu^2-2\mu\sum_ix_i+\sum_ix_i^2$,
+\begin{align*}
+\log p(\mu\mid\resto)&=-\frac{\tau}{2}\sum_i(x_i-\mu)^2-\frac{(\mu-m_\mu)^2}{2s^2_\mu}+c
+=-\frac12\Big[\Big(\tau P+\frac{1}{s_\mu^2}\Big)\mu^2-2\mu\Big(\tau\sum_ix_i+\frac{m_\mu}{s_\mu^2}\Big)\Big]+c',
+\end{align*}
+\[
+\mu\mid\resto\sim N\!\left(\frac{\tau\sum_ix_i+m_\mu/s_\mu^2}{\tau P+1/s_\mu^2}\,,\;\frac{1}{\tau P+1/s_\mu^2}\right).
+\]
+
+\subsection{Condicionales completas de \texorpdfstring{$\tau$}{tau} y \texorpdfstring{$\lambda$}{lambda}; papel de \texorpdfstring{$|Q|$}{Q}}
+\begin{align*}
+p(\tau\mid\resto)&\propto|\tau I+\lambda L|^{1/2}\;\tau^{a_\tau-1}\exp\Big\{-\tau\Big(b_\tau+\frac12\sum_i(x_i-\mu)^2\Big)\Big\},\\
+p(\lambda\mid\resto)&\propto|\tau I+\lambda L|^{1/2}\;\lambda^{a_\lambda-1}\exp\Big\{-\lambda\Big(b_\lambda+\frac12\sum_{i\sim j}(x_i-x_j)^2\Big)\Big\}.
+\end{align*}
+Ninguna es conocida: sin el determinante ser\'ian Gamma, pero $|Q|$ depende de ambos par\'ametros. Si $e_1=0\le e_2\le\dots\le e_P$ son los valores propios de $L$, entonces $|Q|=\prod_k(\tau+\lambda e_k)$, que no se factoriza en una potencia de $\tau$ por una de $\lambda$.
+
+\textbf{Importancia de $|Q|$.} Es la parte de la constante de normalizaci\'on de la previa de $\x$ que depende de $(\tau,\lambda)$, as\'i que no puede omitirse. El factor exponencial es decreciente en $\tau$ y en $\lambda$; sin $|Q|^{1/2}$, creciente en ambos, la posterior quedar\'ia dominada por las previas y empujar\'ia los par\'ametros hacia cero. El determinante es el que permite que los datos informen sobre la suavidad. Caso l\'imite: con $\lambda=0$, $|Q|=\tau^P$ y se recupera una Gamma, $\tau\mid\resto\sim G\big(a_\tau+\tfrac P2,\,b_\tau+\tfrac12\sum_i(x_i-\mu)^2\big)$. Tambi\'en muestra por qu\'e se necesita $\tau>0$: como $e_1=0$, con $\tau=0$ se tendr\'ia $|Q|=0$ y la previa ser\'ia impropia.
+
+\textbf{Metropolis--Hastings.} Para $\theta\in\{\tau,\lambda\}$ se propone $\log\theta^*=\log\theta+\delta_\theta z$, $z\sim N(0,1)$. La propuesta es sim\'etrica en $\log\theta$, y el cambio de variable aporta el jacobiano $\theta^*/\theta$:
+\[
+\alpha=\min\Big\{1,\;\frac{p(\theta^*\mid\resto)}{p(\theta\mid\resto)}\cdot\frac{\theta^*}{\theta}\Big\}.
+\]
+Por ejemplo, para $\lambda$,
+\[
+\log r=\tfrac12\big(\log|\tau I+\lambda^*L|-\log|\tau I+\lambda L|\big)+a_\lambda\log\frac{\lambda^*}{\lambda}-(\lambda^*-\lambda)\Big(b_\lambda+\tfrac12\x^{\top}L\x\Big).
+\]
+El log-determinante se obtiene de la factorizaci\'on de Cholesky dispersa $Q=CC^{\top}$: $\log|Q|=2\sum_k\log C_{kk}$, sin invertir $Q$. Como $Q=\lambda\,(L+\tfrac{\tau}{\lambda}I)$, se tiene $\log|Q|=P\log\lambda+\log|L+\tfrac\tau\lambda I|$ y basta refactorizar $L+\kappa I$ reutilizando el an\'alisis simb\'olico.
+
+\section{Modelo 3: GMRF multivariado RGB}
+
+Sea $X$ la matriz $P\times3$ con filas $\x_i^{\top}$, $Y$ la an\'aloga con las observaciones y $Z=X-\uno_P\bmu^{\top}$ la matriz centrada, con filas $\bm z_i^\top=(\x_i-\bmu)^{\top}$.
+
+\subsection{Forma cuadr\'atica y determinante de la previa}
+
+Escribiendo el producto de Kronecker por bloques, con $G=I_P+\lambda L$ (de entradas $G_{ij}$),
+\begin{align*}
+(\x-\uno_P\otimes\bmu)^{\top}(G\otimes\Omega)(\x-\uno_P\otimes\bmu)
+&=\sum_{i}\sum_{j}G_{ij}\,\bm z_i^{\top}\Omega\,\bm z_j\\
+&=\sum_i\bm z_i^{\top}\Omega\bm z_i+\lambda\sum_i\sum_jL_{ij}\,\bm z_i^{\top}\Omega\bm z_j\\
+&=\sum_i(\x_i-\bmu)^{\top}\Omega(\x_i-\bmu)+\lambda\sum_{i\sim j}(\x_i-\x_j)^{\top}\Omega(\x_i-\x_j).
+\end{align*}
+El \'ultimo paso es \eqref{eq:xLx} aplicado a vectores, y $\bmu$ desaparece de las diferencias. En forma matricial, como $\sum_{i,j}G_{ij}\bm z_i^\top\Omega\bm z_j=\tr(\Omega Z^{\top}GZ)$ y $LZ=LX$ por \eqref{eq:L1},
+\[
+(\x-\uno_P\otimes\bmu)^{\top}Q(\x-\uno_P\otimes\bmu)=\tr\{\Omega\,B\},\qquad B=Z^{\top}Z+\lambda X^{\top}LX .
+\]
+Para el determinante, $|G\otimes\Omega|=|G|^{3}|\Omega|^{P}$ (propiedad del producto de Kronecker con $G$ de orden $P$ y $\Omega$ de orden 3), luego
+\[
+|Q|^{1/2}=|I_P+\lambda L|^{3/2}\,|\Omega|^{P/2}.
+\]
+
+\subsection{Posterior conjunta}
+\begin{align*}
+p(\x,\bmu,\Omega,\lambda,\Sigma\mid\y)\propto\;&
+|\Sigma|^{-P/2}\exp\Big\{-\frac12\sum_i(\y_i-\x_i)^{\top}\Sigma^{-1}(\y_i-\x_i)\Big\}\\
+&\times|I_P+\lambda L|^{3/2}|\Omega|^{P/2}\exp\Big\{-\frac12\tr(\Omega B)\Big\}\\
+&\times|\Sigma|^{-(\nu_\varepsilon+4)/2}\exp\Big\{-\frac12\tr(S_\varepsilon\Sigma^{-1})\Big\}
+\times\exp\Big\{-\frac12(\bmu-\bm m_\mu)^{\top}V_\mu^{-1}(\bmu-\bm m_\mu)\Big\}\\
+&\times|\Omega|^{(\nu_\Omega-4)/2}\exp\Big\{-\frac12\tr(S_\Omega^{-1}\Omega)\Big\}
+\times\lambda^{a_\lambda-1}e^{-b_\lambda\lambda}.
+\end{align*}
+
+\subsection{Condicional completa de \texorpdfstring{$\x_i$}{x_i}}
+
+T\'erminos con $\x_i$, expandiendo cada forma cuadr\'atica y agrupando:
+\begin{align*}
+\log p(\x_i\mid\resto)&=-\frac12(\y_i-\x_i)^{\top}\Sigma^{-1}(\y_i-\x_i)-\frac12(\x_i-\bmu)^{\top}\Omega(\x_i-\bmu)\\
+&\quad-\frac{\lambda}{2}\sum_{j\in N_i}(\x_i-\x_j)^{\top}\Omega(\x_i-\x_j)+c\\
+&=-\frac12\Big[\x_i^{\top}\big\{\Sigma^{-1}+(1+\lambda d_i)\Omega\big\}\x_i-2\,\x_i^{\top}\Big\{\Sigma^{-1}\y_i+\Omega\Big(\bmu+\lambda\sum_{j\in N_i}\x_j\Big)\Big\}\Big]+c'.
+\end{align*}
+Es el n\'ucleo de una normal trivariada con matriz de precisi\'on igual a la de la forma cuadr\'atica:
+\[
+\x_i\mid\resto\sim N_3(\bm m_i,V_i),\qquad
+V_i=\big\{\Sigma^{-1}+(1+\lambda d_i)\Omega\big\}^{-1},\qquad
+\bm m_i=V_i\Big\{\Sigma^{-1}\y_i+\Omega\Big(\bmu+\lambda\sum_{j\in N_i}\x_j\Big)\Big\}.
+\]
+Depende de la observaci\'on $\y_i$, de los vecinos y de $(\bmu,\Omega,\lambda,\Sigma)$. $V_i$ solo depende de $i$ a trav\'es de $d_i\in\{2,3,4\}$: hay tres matrices distintas por iteraci\'on. Como $\Omega$ y $\Sigma$ no son diagonales, cada canal toma informaci\'on de los otros dos.
+
+\subsection{Condicional completa de \texorpdfstring{$\Sigma$}{Sigma}}
+
+Usando $\sum_i(\y_i-\x_i)^{\top}\Sigma^{-1}(\y_i-\x_i)=\tr\{\Sigma^{-1}\sum_i(\y_i-\x_i)(\y_i-\x_i)^{\top}\}$,
+\[
+p(\Sigma\mid\resto)\propto|\Sigma|^{-(\nu_\varepsilon+P+4)/2}\exp\Big\{-\frac12\tr\Big[\Big(S_\varepsilon+\sum_i(\y_i-\x_i)(\y_i-\x_i)^{\top}\Big)\Sigma^{-1}\Big]\Big\},
+\]
+\[
+\Sigma\mid\resto\sim IW_3\Big(\nu_\varepsilon+P,\;S_\varepsilon+(Y-X)^{\top}(Y-X)\Big).
+\]
+
+\subsection{Condicional completa de \texorpdfstring{$\bmu$}{mu}}
+
+En $\tr(\Omega Z^{\top}GZ)=\sum_{i,j}G_{ij}(\x_i-\bmu)^{\top}\Omega(\x_j-\bmu)$ se necesitan las sumas de $G$. Por \eqref{eq:L1} y la simetr\'ia de $L$, $\uno^{\top}G=\uno^{\top}(I+\lambda L)=\uno^{\top}$, de modo que $\sum_{i,j}G_{ij}=P$ y $\sum_{i,j}G_{ij}\x_j=\sum_j\x_j$. Entonces
+\begin{align*}
+\log p(\bmu\mid\resto)&=-\frac12\sum_{i,j}G_{ij}(\x_i-\bmu)^{\top}\Omega(\x_j-\bmu)-\frac12(\bmu-\bm m_\mu)^{\top}V_\mu^{-1}(\bmu-\bm m_\mu)+c\\
+&=-\frac12\Big[\bmu^{\top}\big(P\,\Omega+V_\mu^{-1}\big)\bmu-2\bmu^{\top}\Big(\Omega\sum_i\x_i+V_\mu^{-1}\bm m_\mu\Big)\Big]+c',
+\end{align*}
+\[
+\bmu\mid\resto\sim N_3\Big(\big(P\Omega+V_\mu^{-1}\big)^{-1}\Big(\Omega\sum_i\x_i+V_\mu^{-1}\bm m_\mu\Big),\;\big(P\Omega+V_\mu^{-1}\big)^{-1}\Big).
+\]
+Ni $\lambda$ ni $L$ aparecen: la parte espacial de la previa no aporta informaci\'on sobre el nivel medio.
+
+\subsection{Condicional completa de \texorpdfstring{$\Omega$}{Omega}}
+\begin{align*}
+p(\Omega\mid\resto)&\propto|\Omega|^{P/2}\exp\Big\{-\frac12\tr(\Omega B)\Big\}\,|\Omega|^{(\nu_\Omega-4)/2}\exp\Big\{-\frac12\tr(S_\Omega^{-1}\Omega)\Big\}\\
+&=|\Omega|^{(\nu_\Omega+P-4)/2}\exp\Big\{-\frac12\tr\big[(S_\Omega^{-1}+B)\,\Omega\big]\Big\},
+\end{align*}
+\[
+\Omega\mid\resto\sim W_3\Big(\nu_\Omega+P,\;\big(S_\Omega^{-1}+Z^{\top}Z+\lambda X^{\top}LX\big)^{-1}\Big).
+\]
+
+\subsection{Condicional completa de \texorpdfstring{$\lambda$}{lambda}; papel de \texorpdfstring{$|Q|$}{Q}}
+
+De $\tr(\Omega B)$ solo $\lambda\tr(\Omega X^{\top}LX)$ contiene $\lambda$, y de $|Q|^{1/2}$ solo $|I_P+\lambda L|^{3/2}$:
+\[
+p(\lambda\mid\resto)\propto|I_P+\lambda L|^{3/2}\;\lambda^{a_\lambda-1}\exp\Big\{-\lambda\Big(b_\lambda+\frac12\tr(\Omega X^{\top}LX)\Big)\Big\},
+\]
+con $\tr(\Omega X^{\top}LX)=\sum_{i\sim j}(\x_i-\x_j)^{\top}\Omega(\x_i-\x_j)$.
+No es conocida. El determinante $|I_P+\lambda L|^{3/2}=\prod_k(1+\lambda e_k)^{3/2}$ (exponente $3/2$ por los tres canales) es creciente en $\lambda$ y compensa al factor exponencial decreciente; sin \'el, $\lambda$ colapsar\'ia hacia cero. El otro factor de $|Q|$, $|\Omega|^{P/2}$, no depende de $\lambda$ y es el que convierte la condicional de $\Omega$ en Wishart. Solo se requiere el determinante de la matriz dispersa $P\times P$, no el de $Q$ ($3P\times3P$).
+
+\textbf{Versi\'on colapsada usada en la implementaci\'on.} A posteriori $\lambda$ y $\Omega$ est\'an muy correlacionadas: para casi todos los modos, $(1+\lambda e_k)\Omega\approx\lambda e_k\Omega$, as\'i que los datos identifican bien el producto $\lambda\Omega$ y mal cada factor. Con la condicional completa, $\lambda$ casi no se mueve dado $\Omega$. Por eso el paso de Metropolis--Hastings se aplica a la condicional con $\Omega$ integrada. Integrando el n\'ucleo Wishart de la subsecci\'on anterior, $\int|\Omega|^{(\nu_\Omega+P-4)/2}\exp\{-\tfrac12\tr[(S_\Omega^{-1}+B)\Omega]\}\,d\Omega\propto|S_\Omega^{-1}+B|^{-(\nu_\Omega+P)/2}$, luego
+\[
+p(\lambda\mid\x,\bmu)\propto|I_P+\lambda L|^{3/2}\;\big|S_\Omega^{-1}+Z^{\top}Z+\lambda X^{\top}LX\big|^{-(\nu_\Omega+P)/2}\;\lambda^{a_\lambda-1}e^{-b_\lambda\lambda}.
+\]
+Se actualiza $\lambda$ con este objetivo e inmediatamente despu\'es $\Omega\mid\lambda,\resto$ con su Wishart: equivale a actualizar el bloque $(\lambda,\Omega)$ y deja invariante la misma posterior. Con propuesta en escala logar\'itmica el cociente lleva el jacobiano $\lambda^*/\lambda$, igual que en el ap\'endice C.
+
+\section{Resumen de las condicionales completas}
+
+\begin{center}
+\begin{tabular}{llll}
+\hline
+Modelo & Par\'ametro & Condicional completa & Actualizaci\'on\\
+\hline
+Ising & $X_i$ & Bernoulli en $\{-1,+1\}$ & Gibbs\\
+ & $\rho$ & Beta truncada en $(0,1/2)$ & Gibbs\\
+ & $\beta$ & no conocida ($Z(\beta)$ intratable) & intercambio aproximado\\
+Grises & $X_i$ & Normal & Gibbs\\
+ & $\sigma^2$ & Gamma inversa & Gibbs\\
+ & $\mu$ & Normal & Gibbs\\
+ & $\tau$, $\lambda$ & no conocidas (por $|Q|$) & Metropolis--Hastings\\
+RGB & $\x_i$ & Normal trivariada & Gibbs\\
+ & $\Sigma$ & Wishart inversa & Gibbs\\
+ & $\bmu$ & Normal trivariada & Gibbs\\
+ & $\Omega$ & Wishart & Gibbs\\
+ & $\lambda$ & no conocida (por $|I_P+\lambda L|$) & Metropolis--Hastings\\
+\hline
+\end{tabular}
+\end{center}
